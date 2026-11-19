@@ -17,6 +17,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import dji.sdk.keyvalue.key.BatteryKey
 import dji.sdk.keyvalue.key.DJIKey
 import dji.sdk.keyvalue.key.FlightControllerKey
 import dji.sdk.keyvalue.key.KeyTools
@@ -59,6 +60,9 @@ class MainActivity : Activity() {
     private val failsafeKey = KeyTools.createKey(FlightControllerKey.KeyFailsafeAction)
     private val ultrasonicKey = KeyTools.createKey(FlightControllerKey.KeyUltrasonicHeight)
     private val velocityKey = KeyTools.createKey(FlightControllerKey.KeyAircraftVelocity)
+    private val batteryKey = KeyTools.createKey(BatteryKey.KeyChargeRemainingInPercent)
+    private val batteryTempKey = KeyTools.createKey(BatteryKey.KeyBatteryTemperature)
+    private val chipHeatKey = KeyTools.createKey(FlightControllerKey.KeyChipOverHeatLevel)
 
     /** true cuando los joysticks virtuales y el modo avanzado están activos y se pueden enviar órdenes. */
     private var sticksReady = false
@@ -68,6 +72,7 @@ class MainActivity : Activity() {
     private var closing = false
     private var lastReleaseMs = 0L
     private var lastFailsafeMs = 0L
+    private var lastHealthLogMs = 0L
     private var lastConfirmMs = 0L
     @Volatile private var lastEvent = "" // lo escriben callbacks del MSDK desde otros hilos
     private var wasConnected: Boolean? = null
@@ -146,6 +151,7 @@ class MainActivity : Activity() {
         if (controller.phase == Phase.LANDING) confirmLandingIfAsked()
         if (controller.phase != Phase.HOLDING) releaseSticks()
         if (connected) ensureHoverOnSignalLoss()
+        if (connected) logHealth()
         // CERRAR espera a que el dron suelte los joysticks y a que termine un aterrizaje en curso.
         if (closing && !sticksEnabled && !enablingSticks && controller.phase != Phase.LANDING) exit()
         logTelemetry(telemetry, simulating)
@@ -189,6 +195,17 @@ class MainActivity : Activity() {
             }
         })
     }
+
+    /** Batería y temperatura del dron cada 10 s: el dron se ha apagado solo en tierra (19/11/2026). */
+    private fun logHealth() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastHealthLogMs < 10_000) return
+        lastHealthLogMs = now
+        Log.i(PruebaApp.TAG, "Dron: ${health()}")
+    }
+
+    private fun health() =
+        "batería ${keys.getValue(batteryKey)} % · ${keys.getValue(batteryTempKey)} °C · calor ${keys.getValue(chipHeatKey)}"
 
     /** Traza a 2 Hz mientras hay vuelo, para diagnosticar con `adb logcat -s PruebaDespegue`. */
     private fun logTelemetry(t: Telemetry, simulating: Boolean) {
@@ -314,6 +331,7 @@ class MainActivity : Activity() {
             MSDK: ${PruebaApp.sdkStatus}
             Dron: ${if (connected) "conectado" else "NO conectado"} · Simulador: ${if (SimulatorManager.getInstance().isSimulatorEnabled) "SÍ" else "no"}
             Fase: ${controller.phase} · Altura: $alt · Volando: ${if (t.isFlying == true) "sí" else "no"} · Sin señal: ${keys.getValue(failsafeKey) ?: "?"}
+            Dron: ${health()}
             Último evento: $lastEvent
         """.trimIndent()
         val onGround = controller.phase == Phase.ON_GROUND
