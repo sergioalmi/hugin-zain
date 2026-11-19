@@ -50,6 +50,27 @@ class TakeoffControllerTest {
     }
 
     @Test
+    fun `corta el despegue automatico al llegar a 0,8 m`() {
+        val c = TakeoffController()
+        c.requestTakeoff()
+        c.tick(ground, 0)
+        assertEquals(Command.None, c.tick(autoTakeoff.copy(altitudeM = 0.79), 100))
+        assertEquals(Phase.TAKING_OFF, c.phase)
+        assertEquals(Command.Hover, c.tick(autoTakeoff.copy(altitudeM = 0.8), 200))
+        assertEquals(Phase.HOLDING, c.phase)
+    }
+
+    @Test
+    fun `no corta el despegue si aun no vuela o no hay altura`() {
+        val c = TakeoffController()
+        c.requestTakeoff()
+        c.tick(ground, 0)
+        assertEquals(Command.None, c.tick(Telemetry(false, true, 0.9), 100))
+        assertEquals(Command.None, c.tick(autoTakeoff.copy(altitudeM = null), 200))
+        assertEquals(Phase.TAKING_OFF, c.phase)
+    }
+
+    @Test
     fun `la unica orden de vuelo tras despegar es quedarse quieto`() {
         val c = holding()
         for (alt in listOf(0.3, 1.0, 1.2, 1.5)) assertEquals(Command.Hover, c.tick(flying(alt), 300))
@@ -228,8 +249,11 @@ class TakeoffControllerTest {
         val c = TakeoffController()
         c.requestTakeoff()
         c.tick(ground, 0)
-        assertEquals(Command.None, c.tick(autoTakeoff.copy(altitudeM = 1.50), 100))
-        val cmd = c.tick(autoTakeoff.copy(altitudeM = 1.51), 200)
+        val c2 = TakeoffController(takeoverAltitudeM = 9.0) // sin corte, para aislar el techo
+        c2.requestTakeoff()
+        c2.tick(ground, 0)
+        assertEquals(Command.None, c2.tick(autoTakeoff.copy(altitudeM = 1.50), 100))
+        val cmd = c2.tick(autoTakeoff.copy(altitudeM = 1.51), 200)
         assertTrue(cmd is Command.Land && cmd.reason.contains("altura"))
     }
 

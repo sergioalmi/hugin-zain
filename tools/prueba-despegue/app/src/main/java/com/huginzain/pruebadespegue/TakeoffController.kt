@@ -23,12 +23,14 @@ sealed interface Command {
 
 /**
  * Lógica pura de la prueba: despegar, quedarse quieto a la altura del despegue automático
- * (~1,2 m) y aterrizar, con abortos. La app nunca ordena subir, y aterriza si lee más de
- * [maxAltitudeM]. Sin dependencias de DJI ni de Android, para probarla en la JVM. Se llama a
+ * y aterrizar, con abortos. La app nunca ordena subir: a [takeoverAltitudeM] corta el despegue
+ * automático pidiendo velocidad cero, y aterriza si lee más de [maxAltitudeM]. Sin dependencias de DJI ni de Android, para probarla en la JVM. Se llama a
  * 10 Hz con [tick].
  */
 class TakeoffController(
     private val maxAltitudeM: Double = 1.5,
+    /** Altura a la que la app corta el despegue automático, que en vuelo real sube hasta ~1,6 m. */
+    private val takeoverAltitudeM: Double = 0.8,
     private val takeoffTimeoutMs: Long = 15_000,
     private val telemetryTimeoutMs: Long = 1_000,
     private val landRetryMs: Long = 2_000,
@@ -106,7 +108,10 @@ class TakeoffController(
 
         abortReason(t, nowMs)?.let { return land(it, nowMs) }
 
-        if (phase == Phase.TAKING_OFF && t.isFlying == true && !t.isAutoTakeoff) enter(Phase.HOLDING, nowMs)
+        val highEnough = t.altitudeM != null && t.altitudeM >= takeoverAltitudeM
+        if (phase == Phase.TAKING_OFF && t.isFlying == true && (!t.isAutoTakeoff || highEnough)) {
+            enter(Phase.HOLDING, nowMs)
+        }
         return if (phase == Phase.HOLDING) Command.Hover else Command.None
     }
 
