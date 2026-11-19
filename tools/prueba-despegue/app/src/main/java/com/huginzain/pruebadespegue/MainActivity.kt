@@ -71,6 +71,7 @@ class MainActivity : Activity() {
     private var lastConfirmMs = 0L
     @Volatile private var lastEvent = "" // lo escriben callbacks del MSDK desde otros hilos
     private var wasConnected: Boolean? = null
+    private var wasSimulating: Boolean? = null
     private var lastTelemetryLogMs = 0L
 
     private lateinit var statusText: TextView
@@ -125,6 +126,11 @@ class MainActivity : Activity() {
             wasConnected = connected
             Log.i(PruebaApp.TAG, "Enlace con el controlador de vuelo: ${if (connected) "SÍ" else "NO"}")
         }
+        val simulating = SimulatorManager.getInstance().isSimulatorEnabled
+        if (simulating != wasSimulating) {
+            wasSimulating = simulating
+            Log.i(PruebaApp.TAG, "Simulador: ${if (simulating) "SÍ" else "NO"}")
+        }
         val telemetry = Telemetry(
             isFlying = if (connected) keys.getValue(isFlyingKey) else null,
             isAutoTakeoff = keys.getValue(flightModeKey) == FlightMode.AUTO_TAKE_OFF,
@@ -142,7 +148,7 @@ class MainActivity : Activity() {
         if (connected) ensureHoverOnSignalLoss()
         // CERRAR espera a que el dron suelte los joysticks y a que termine un aterrizaje en curso.
         if (closing && !sticksEnabled && !enablingSticks && controller.phase != Phase.LANDING) exit()
-        logTelemetry(telemetry)
+        logTelemetry(telemetry, simulating)
         render(connected, telemetry)
     }
 
@@ -185,13 +191,13 @@ class MainActivity : Activity() {
     }
 
     /** Traza a 2 Hz mientras hay vuelo, para diagnosticar con `adb logcat -s PruebaDespegue`. */
-    private fun logTelemetry(t: Telemetry) {
+    private fun logTelemetry(t: Telemetry, simulating: Boolean) {
         val now = SystemClock.elapsedRealtime()
         if ((controller.phase == Phase.ON_GROUND && t.isFlying != true) || now - lastTelemetryLogMs < 500) return
         lastTelemetryLogMs = now
         Log.i(
             PruebaApp.TAG,
-            "T fase=${controller.phase} alt=${t.altitudeM} ultra=${keys.getValue(ultrasonicKey)} " +
+            "T sim=$simulating fase=${controller.phase} alt=${t.altitudeM} ultra=${keys.getValue(ultrasonicKey)} " +
                 "vz=${keys.getValue(velocityKey)?.z} modo=${keys.getValue(flightModeKey)} volando=${t.isFlying} joysticks=$sticksReady",
         )
     }
