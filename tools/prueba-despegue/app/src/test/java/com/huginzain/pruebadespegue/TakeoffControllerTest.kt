@@ -1,22 +1,31 @@
 package com.huginzain.pruebadespegue
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TakeoffControllerTest {
     private val ground = Telemetry(isFlying = false, isAutoTakeoff = false, altitudeM = 0.0)
     private val autoTakeoff = Telemetry(isFlying = true, isAutoTakeoff = true, altitudeM = 0.6)
+    private val noLink = Telemetry(isFlying = null, isAutoTakeoff = false, altitudeM = null)
     private fun flying(alt: Double?) = Telemetry(isFlying = true, isAutoTakeoff = false, altitudeM = alt)
 
-    /** Lleva el controlador hasta CLIMBING en t = 200 ms. */
-    private fun climbing(): TakeoffController {
+    /** Lleva el controlador hasta HOLDING en t = 200 ms. */
+    private fun holding(): TakeoffController {
         val c = TakeoffController()
         c.requestTakeoff()
         c.tick(ground, 0)
         c.tick(autoTakeoff, 100)
-        c.tick(flying(1.0), 200)
+        c.tick(flying(1.2), 200)
+        assertEquals(Phase.HOLDING, c.phase)
+        return c
+    }
+
+    /** Lleva el controlador hasta LANDING en t = 300 ms. */
+    private fun landing(): TakeoffController {
+        val c = holding()
+        c.requestLanding()
+        assertTrue(c.tick(flying(1.2), 300) is Command.Land)
         return c
     }
 
@@ -28,70 +37,117 @@ class TakeoffControllerTest {
     }
 
     @Test
-    fun `flujo normal despega y se mantiene a 1,2 m`() {
+    fun `flujo normal despega y se queda quieto`() {
         val c = TakeoffController()
         c.requestTakeoff()
         assertEquals(Command.TakeOff, c.tick(ground, 0))
         assertEquals(Command.None, c.tick(ground, 100)) // motores arrancando
         assertEquals(Command.None, c.tick(autoTakeoff, 2_000)) // despegue automático en curso
-        assertEquals(Command.HoldAltitude(1.2), c.tick(flying(1.0), 4_000))
-        assertEquals(Phase.CLIMBING, c.phase)
-        assertEquals(Command.HoldAltitude(1.2), c.tick(flying(1.06), 5_000)) // justo dentro de 0,15 m
+        assertEquals(Command.Hover, c.tick(flying(1.3), 4_000))
         assertEquals(Phase.HOLDING, c.phase)
-        assertEquals(Command.HoldAltitude(1.2), c.tick(flying(1.2), 60_000)) // mantener no caduca
+        assertEquals(Command.Hover, c.tick(flying(0.9), 60_000)) // mantener no caduca ni exige altura
         assertEquals(Phase.HOLDING, c.phase)
     }
 
     @Test
-    fun `justo fuera de la tolerancia no pasa a mantener`() {
-        val c = climbing()
-        c.tick(flying(1.04), 300)
-        assertEquals(Phase.CLIMBING, c.phase)
-        c.tick(flying(1.36), 400)
-        assertEquals(Phase.CLIMBING, c.phase)
-    }
-
-    @Test
-    fun `la altura del despegue automatico ya vale para mantener`() {
-        val c = climbing()
-        c.tick(flying(1.30), 300) // medido en el simulador
-        assertEquals(Phase.HOLDING, c.phase)
+    fun `la unica orden de vuelo tras despegar es quedarse quieto`() {
+        val c = holding()
+        for (alt in listOf(0.3, 1.0, 1.2, 1.5)) assertEquals(Command.Hover, c.tick(flying(alt), 300))
     }
 
     @Test
     fun `despegar solo vale en tierra`() {
-        val c = climbing()
+        val c = holding()
         c.requestTakeoff()
-        assertEquals(Command.HoldAltitude(1.2), c.tick(flying(1.5), 300))
+        assertEquals(Command.Hover, c.tick(flying(1.2), 300))
     }
 
     @Test
     fun `aterrizar a peticion y volver a tierra`() {
-        val c = climbing()
-        c.requestLanding()
-        val cmd = c.tick(flying(1.5), 300)
-        assertTrue(cmd is Command.Land)
+        val c = landing()
         assertEquals(Phase.LANDING, c.phase)
-        assertEquals(Command.None, c.tick(flying(0.5), 400)) // no repite la orden
+        assertEquals(Command.None, c.tick(flying(0.5), 400)) // no repite la orden enseguida
         c.tick(ground, 500)
         assertEquals(Phase.ON_GROUND, c.phase)
     }
 
     @Test
     fun `si el aterrizaje falla se puede pedir otra vez`() {
-        val c = climbing()
+        val c = landing()
+        assertEquals(Command.None, c.tick(flying(1.2), 400)) // la orden falló: sigue volando
         c.requestLanding()
-        c.tick(flying(1.5), 300)
-        assertEquals(Command.None, c.tick(flying(1.5), 400)) // la orden falló: sigue volando
+        assertTrue(c.tick(flying(1.2), 500) is Command.Land)
+    }
+
+    @Test
+    fun `si sigue volando repite el aterrizaje cada 2 s`() {
+        val c = landing() // orden en t = 300
+        assertEquals(Command.None, c.tick(flying(1.2), 2_300))
+        val retry = c.tick(flying(1.2), 2_301)
+        assertTrue(retry is Command.Land && retry.reason == "reintento")
+        assertEquals(Command.None, c.tick(flying(1.2), 4_301))
+        assertTrue(c.tick(flying(1.2), 4_302) is Command.Land)
+    }
+
+    @Test
+    fun `aceptada la orden deja de reintentar pero el boton la repite`() {
+        val c = landing()
+        c.landingAccepted()
+        assertEquals(Command.None, c.tick(flying(0.8), 60_000))
         c.requestLanding()
-        assertTrue(c.tick(flying(1.5), 500) is Command.Land)
+        assertTrue(c.tick(flying(0.8), 60_100) is Command.Land)
+        assertTrue(c.tick(flying(0.8), 62_101) is Command.Land) // la nueva orden aún no consta aceptada
+    }
+
+    @Test
+    fun `no despega sin enlace ni si ya vuela y la peticion se descarta`() {
+        for (t in listOf(noLink, flying(1.0))) {
+            val c = TakeoffController()
+            c.requestTakeoff()
+            assertEquals(Command.None, c.tick(t, 0))
+            assertEquals(Phase.ON_GROUND, c.phase)
+            assertEquals(Command.None, c.tick(ground, 100))
+        }
+    }
+
+    @Test
+    fun `despegue sin enlace mas de 1 s aterriza y espera en LANDING hasta ver el suelo`() {
+        val c = TakeoffController()
+        c.requestTakeoff()
+        c.tick(ground, 0)
+        assertEquals(Command.None, c.tick(noLink, 1_000))
+        assertTrue(c.tick(noLink, 1_001) is Command.Land)
+        assertEquals(Phase.LANDING, c.phase)
+        c.tick(ground, 1_100)
+        assertEquals(Phase.ON_GROUND, c.phase)
+    }
+
+    @Test
+    fun `tomar el control aterrizando no cambia la fase y despegando pasa a manual`() {
+        val l = landing()
+        l.pilotTookControl()
+        assertEquals(Phase.LANDING, l.phase)
+        val c = TakeoffController()
+        c.requestTakeoff()
+        c.tick(ground, 0)
+        c.pilotTookControl()
+        assertEquals(Phase.MANUAL, c.phase)
+    }
+
+    @Test
+    fun `sin enlace aterrizando no se da por aterrizado y sigue reintentando`() {
+        val c = landing()
+        assertEquals(Command.None, c.tick(noLink, 400))
+        assertEquals(Phase.LANDING, c.phase)
+        assertTrue(c.tick(noLink, 2_301) is Command.Land)
+        assertEquals(Phase.LANDING, c.phase)
+        c.tick(ground, 2_400)
+        assertEquals(Phase.ON_GROUND, c.phase)
     }
 
     @Test
     fun `tras aterrizar pulsar aterrizar no repite la orden`() {
-        val c = climbing()
-        c.requestLanding()
-        c.tick(flying(1.5), 300)
+        val c = landing()
         c.requestLanding()
         assertEquals(Command.None, c.tick(ground, 400))
         assertEquals(Phase.ON_GROUND, c.phase)
@@ -107,11 +163,20 @@ class TakeoffControllerTest {
     }
 
     @Test
+    fun `aterrizar pedido sin enlace queda pendiente hasta saber si vuela`() {
+        val c = TakeoffController()
+        c.requestLanding()
+        assertEquals(Command.None, c.tick(noLink, 0))
+        assertTrue(c.tick(flying(2.0), 100) is Command.Land)
+    }
+
+    @Test
     fun `aterrizar en tierra no hace nada`() {
         val c = TakeoffController()
         c.requestLanding()
         assertEquals(Command.None, c.tick(ground, 0))
         assertEquals(Phase.ON_GROUND, c.phase)
+        assertEquals(Command.None, c.tick(flying(1.0), 100)) // la petición no queda pendiente
     }
 
     @Test
@@ -124,21 +189,9 @@ class TakeoffControllerTest {
     }
 
     @Test
-    fun `subiendo 1,50 m no aborta y 1,51 m aborta`() {
-        val c = climbing()
-        assertEquals(Command.HoldAltitude(1.2), c.tick(flying(1.50), 300))
-        assertEquals(Phase.CLIMBING, c.phase)
-        val cmd = c.tick(flying(1.51), 400)
-        assertTrue(cmd is Command.Land && cmd.reason.contains("altura"))
-        assertEquals(Phase.LANDING, c.phase)
-    }
-
-    @Test
     fun `manteniendo 1,50 m no aborta y 1,51 m aborta`() {
-        val c = climbing()
-        c.tick(flying(1.2), 300)
-        assertEquals(Phase.HOLDING, c.phase)
-        assertEquals(Command.HoldAltitude(1.2), c.tick(flying(1.50), 400))
+        val c = holding()
+        assertEquals(Command.Hover, c.tick(flying(1.50), 400))
         assertEquals(Phase.HOLDING, c.phase)
         val cmd = c.tick(flying(1.51), 500)
         assertTrue(cmd is Command.Land && cmd.reason.contains("altura"))
@@ -156,29 +209,28 @@ class TakeoffControllerTest {
     }
 
     @Test
+    fun `si termina el despegue por encima del techo aterriza sin pasar por mantener`() {
+        val c = TakeoffController()
+        c.requestTakeoff()
+        c.tick(ground, 0)
+        assertTrue(c.tick(flying(1.6), 100) is Command.Land)
+    }
+
+    @Test
     fun `una altura NaN o infinita cuenta como sin dato`() {
         for (bad in listOf(Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)) {
-            val c = climbing()
-            assertEquals(Command.HoldAltitude(1.2), c.tick(flying(bad), 1_200))
-            assertEquals(Phase.CLIMBING, c.phase)
+            val c = holding()
+            assertEquals(Command.Hover, c.tick(flying(bad), 1_200))
             val cmd = c.tick(flying(bad), 1_201)
             assertTrue(cmd is Command.Land && cmd.reason.contains("sin dato"))
         }
     }
 
     @Test
-    fun `el objetivo mas la tolerancia debe quedar por debajo del techo`() {
-        TakeoffController(targetM = 1.3, toleranceM = 0.15, maxAltitudeM = 1.5) // 1,45 < 1,5: vale
-        assertThrows(IllegalArgumentException::class.java) { TakeoffController(targetM = 1.35) } // igual al techo
-        assertThrows(IllegalArgumentException::class.java) { TakeoffController(targetM = 2.0) }
-        assertThrows(IllegalArgumentException::class.java) { TakeoffController(maxAltitudeM = 1.2) }
-    }
-
-    @Test
     fun `tolera huecos de telemetria de hasta 1 s`() {
-        val c = climbing()
-        assertEquals(Command.HoldAltitude(1.2), c.tick(flying(null), 1_200)) // 1000 ms sin dato
-        val cmd = c.tick(flying(null), 1_201)
+        val c = holding()
+        assertEquals(Command.Hover, c.tick(noLink, 1_200)) // 1000 ms sin dato: sigue quieto
+        val cmd = c.tick(noLink, 1_201)
         assertTrue(cmd is Command.Land && cmd.reason.contains("sin dato"))
     }
 
@@ -192,15 +244,8 @@ class TakeoffControllerTest {
     }
 
     @Test
-    fun `aborta si no se estabiliza en 1,2 m en 15 s`() {
-        val c = climbing()
-        assertEquals(Command.HoldAltitude(1.2), c.tick(flying(1.0), 15_200))
-        assertTrue(c.tick(flying(1.0), 15_201) is Command.Land)
-    }
-
-    @Test
-    fun `si deja de volar mientras sube pasa por aterrizaje a tierra`() {
-        val c = climbing()
+    fun `si deja de volar mientras mantiene pasa por aterrizaje a tierra`() {
+        val c = holding()
         val cmd = c.tick(ground, 300)
         assertTrue(cmd is Command.Land && cmd.reason.contains("ya no vuela"))
         c.tick(ground, 400)
@@ -209,17 +254,19 @@ class TakeoffControllerTest {
 
     @Test
     fun `si el mando toma el control la app deja de mandar`() {
-        val c = climbing()
+        val c = holding()
         c.pilotTookControl()
         assertEquals(Phase.MANUAL, c.phase)
         assertEquals(Command.None, c.tick(flying(5.0), 60_000)) // sin abortos: manda el piloto
+        assertEquals(Command.None, c.tick(noLink, 60_050))
+        assertEquals(Phase.MANUAL, c.phase) // sin enlace no se da por aterrizado
         c.tick(ground, 60_100)
         assertEquals(Phase.ON_GROUND, c.phase)
     }
 
     @Test
     fun `en manual el boton aterrizar sigue funcionando`() {
-        val c = climbing()
+        val c = holding()
         c.pilotTookControl()
         c.requestLanding()
         assertTrue(c.tick(flying(1.5), 300) is Command.Land)
@@ -234,9 +281,7 @@ class TakeoffControllerTest {
 
     @Test
     fun `se puede repetir la prueba tras aterrizar`() {
-        val c = climbing()
-        c.requestLanding()
-        c.tick(flying(1.5), 300)
+        val c = landing()
         c.tick(ground, 400)
         c.requestTakeoff()
         assertEquals(Command.TakeOff, c.tick(ground, 500))

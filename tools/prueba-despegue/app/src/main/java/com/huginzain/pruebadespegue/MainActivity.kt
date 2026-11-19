@@ -22,6 +22,7 @@ import dji.sdk.keyvalue.key.FlightControllerKey
 import dji.sdk.keyvalue.key.KeyTools
 import dji.sdk.keyvalue.value.common.EmptyMsg
 import dji.sdk.keyvalue.value.common.LocationCoordinate2D
+import dji.sdk.keyvalue.value.flightcontroller.FailsafeAction
 import dji.sdk.keyvalue.value.flightcontroller.FlightControlAuthorityChangeReason
 import dji.sdk.keyvalue.value.flightcontroller.FlightCoordinateSystem
 import dji.sdk.keyvalue.value.flightcontroller.FlightMode
@@ -37,9 +38,10 @@ import dji.v5.manager.aircraft.simulator.SimulatorManager
 import dji.v5.manager.aircraft.virtualstick.VirtualStickManager
 import dji.v5.manager.aircraft.virtualstick.VirtualStickState
 import dji.v5.manager.aircraft.virtualstick.VirtualStickStateListener
+import kotlin.system.exitProcess
 
 /**
- * Pantalla de la prueba: DESPEGAR A 1,2 m y ATERRIZAR. Traduce las órdenes de [TakeoffController]
+ * Pantalla de la prueba: DESPEGAR, ATERRIZAR y CERRAR. Traduce las órdenes de [TakeoffController]
  * a llamadas del MSDK en un bucle a 10 Hz.
  */
 class MainActivity : Activity() {
@@ -54,13 +56,21 @@ class MainActivity : Activity() {
     private val flightModeKey = KeyTools.createKey(FlightControllerKey.KeyFlightMode)
     private val connectionKey = KeyTools.createKey(FlightControllerKey.KeyConnection)
     private val confirmNeededKey = KeyTools.createKey(FlightControllerKey.KeyIsLandingConfirmationNeeded)
+    private val failsafeKey = KeyTools.createKey(FlightControllerKey.KeyFailsafeAction)
+    private val ultrasonicKey = KeyTools.createKey(FlightControllerKey.KeyUltrasonicHeight)
+    private val velocityKey = KeyTools.createKey(FlightControllerKey.KeyAircraftVelocity)
 
     /** true cuando los joysticks virtuales y el modo avanzado están activos y se pueden enviar órdenes. */
     private var sticksReady = false
+    /** true desde que el dron acepta los joysticks virtuales hasta que consta que los ha soltado. */
+    private var sticksEnabled = false
     private var enablingSticks = false
+    private var closing = false
+    private var lastReleaseMs = 0L
     private var lastConfirmMs = 0L
     @Volatile private var lastEvent = "" // lo escriben callbacks del MSDK desde otros hilos
     private var wasConnected: Boolean? = null
+    private var lastTelemetryLogMs = 0L
 
     private lateinit var statusText: TextView
     private lateinit var simulatorBox: CheckBox
@@ -76,7 +86,9 @@ class MainActivity : Activity() {
     private val stickListener = object : VirtualStickStateListener {
         override fun onVirtualStickStateUpdate(state: VirtualStickState) = runOnUiThread {
             // El mando ha recuperado el control (p. ej. botón de pausa): la app deja de mandar.
-            if (sticksReady && !state.isVirtualStickEnable) {
+            if (state.isVirtualStickEnable) return@runOnUiThread
+            sticksEnabled = false
+            if (sticksReady) {
                 sticksReady = false
                 controller.pilotTookControl()
                 event("El mando ha tomado el control")
@@ -93,22 +105,15 @@ class MainActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(buildLayout())
         sticks.setVirtualStickStateListener(stickListener)
-    }
-
-    override fun onResume() {
-        super.onResume()
+        // El bucle no se para en segundo plano: de él dependen el techo, los abortos y los reintentos.
         handler.post(loop)
     }
 
-    override fun onPause() {
-        handler.removeCallbacks(loop)
-        // Sin bucle no hay órdenes: el MSDK deja de recibirlas y el dron se queda quieto en el aire.
-        if (controller.phase != Phase.ON_GROUND) event("App en segundo plano: pulsa ATERRIZAR al volver")
-        super.onPause()
-    }
-
     override fun onDestroy() {
+        handler.removeCallbacks(loop)
         sticks.removeVirtualStickStateListener(stickListener)
+        // Quitada de recientes: último intento de devolver el control al mando.
+        if (sticksEnabled) sticks.disableVirtualStick(logCallback("Desactivar joysticks"))
         super.onDestroy()
     }
 
@@ -118,23 +123,30 @@ class MainActivity : Activity() {
         if (connected != wasConnected) {
             wasConnected = connected
             Log.i(PruebaApp.TAG, "Enlace con el controlador de vuelo: ${if (connected) "SÍ" else "NO"}")
+            // Si se pierde la señal del mando, el dron se queda quieto en vez de volver a casa (que sube).
+            if (connected) keys.setValue(failsafeKey, FailsafeAction.HOVER, logCallback("Sin señal → estacionario"))
         }
         val telemetry = Telemetry(
-            isFlying = keys.getValue(isFlyingKey) == true,
+            isFlying = if (connected) keys.getValue(isFlyingKey) else null,
             isAutoTakeoff = keys.getValue(flightModeKey) == FlightMode.AUTO_TAKE_OFF,
             altitudeM = if (connected) keys.getValue(altitudeKey) else null,
         )
         when (val cmd = controller.tick(telemetry, SystemClock.elapsedRealtime())) {
             Command.None -> Unit
             Command.TakeOff -> action(KeyTools.createKey(FlightControllerKey.KeyStartTakeoff), "Despegue")
-            is Command.HoldAltitude -> holdAltitude(cmd.meters)
+            Command.Hover -> hover()
             is Command.Land -> land(cmd.reason)
         }
         if (controller.phase == Phase.LANDING) confirmLandingIfAsked()
+        if (controller.phase != Phase.HOLDING) releaseSticks()
+        // CERRAR espera a que el dron suelte los joysticks y a que termine un aterrizaje en curso.
+        if (closing && !sticksEnabled && !enablingSticks && controller.phase != Phase.LANDING) exit()
+        logTelemetry(telemetry)
         render(connected, telemetry)
     }
 
-    private fun holdAltitude(meters: Double) {
+    /** Velocidad cero en los tres ejes: la app nunca ordena subir. */
+    private fun hover() {
         if (sticksReady) {
             sticks.sendVirtualStickAdvancedParam(VirtualStickFlightControlParam().apply {
                 rollPitchCoordinateSystem = FlightCoordinateSystem.GROUND
@@ -143,8 +155,8 @@ class MainActivity : Activity() {
                 pitch = 0.0
                 yawControlMode = YawControlMode.ANGULAR_VELOCITY
                 yaw = 0.0
-                verticalControlMode = VerticalControlMode.POSITION // altura sobre el punto de despegue
-                verticalThrottle = meters
+                verticalControlMode = VerticalControlMode.VELOCITY
+                verticalThrottle = 0.0
             })
             return
         }
@@ -155,11 +167,9 @@ class MainActivity : Activity() {
         sticks.enableVirtualStick(object : CommonCallbacks.CompletionCallback {
             override fun onSuccess() = runOnUiThread {
                 enablingSticks = false
-                if (controller.phase != Phase.CLIMBING && controller.phase != Phase.HOLDING) {
-                    // Llegó tarde: ya se pidió aterrizar o el mando tomó el control.
-                    sticks.disableVirtualStick(logCallback("Desactivar joysticks"))
-                    return@runOnUiThread
-                }
+                sticksEnabled = true
+                // Si llegó tarde (aterrizando, en manual o cerrando), el bucle los suelta.
+                if (controller.phase != Phase.HOLDING || closing) return@runOnUiThread
                 sticks.setVirtualStickAdvancedModeEnabled(true)
                 sticksReady = true
                 event("Joysticks virtuales activos")
@@ -173,14 +183,73 @@ class MainActivity : Activity() {
         })
     }
 
+    /** Traza a 2 Hz mientras hay vuelo, para diagnosticar con `adb logcat -s PruebaDespegue`. */
+    private fun logTelemetry(t: Telemetry) {
+        val now = SystemClock.elapsedRealtime()
+        if ((controller.phase == Phase.ON_GROUND && t.isFlying != true) || now - lastTelemetryLogMs < 500) return
+        lastTelemetryLogMs = now
+        Log.i(
+            PruebaApp.TAG,
+            "T fase=${controller.phase} alt=${t.altitudeM} ultra=${keys.getValue(ultrasonicKey)} " +
+                "vz=${keys.getValue(velocityKey)?.z} modo=${keys.getValue(flightModeKey)} volando=${t.isFlying} joysticks=$sticksReady",
+        )
+    }
+
+    /**
+     * Botón CERRAR: devuelve el control al mando (el dron queda en estacionario) y cierra la app
+     * cuando consta que el dron ha soltado los joysticks. Una segunda pulsación cierra sin esperar.
+     */
+    private fun closeApp() {
+        if (closing) return exit()
+        closing = true
+        controller.pilotTookControl()
+        stopSending()
+        event("Cerrando: el dron queda quieto, a cargo del mando")
+    }
+
+    private fun exit() {
+        finishAndRemoveTask()
+        exitProcess(0) // sin esto el MSDK sigue vivo en segundo plano
+    }
+
+    private fun stopSending() {
+        sticksReady = false
+        sticks.setVirtualStickAdvancedModeEnabled(false)
+    }
+
+    /** Devuelve el control al mando; se repite cada segundo hasta que el dron lo confirma. */
+    private fun releaseSticks() {
+        val now = SystemClock.elapsedRealtime()
+        if (!sticksEnabled || now - lastReleaseMs < 1_000) return
+        lastReleaseMs = now
+        stopSending()
+        sticks.disableVirtualStick(object : CommonCallbacks.CompletionCallback {
+            override fun onSuccess() = runOnUiThread {
+                sticksEnabled = false
+                event("Joysticks desactivados")
+            }
+
+            override fun onFailure(error: IDJIError) =
+                event("Desactivar joysticks falló: ${error.description() ?: error.errorCode()}")
+        })
+    }
+
     private fun land(reason: String) {
         event("Aterrizando ($reason)")
-        if (sticksReady) {
-            sticksReady = false
-            sticks.setVirtualStickAdvancedModeEnabled(false)
-            sticks.disableVirtualStick(logCallback("Desactivar joysticks"))
-        }
-        action(KeyTools.createKey(FlightControllerKey.KeyStartAutoLanding), "Aterrizaje")
+        stopSending()
+        keys.performAction(
+            KeyTools.createKey(FlightControllerKey.KeyStartAutoLanding),
+            object : CommonCallbacks.CompletionCallbackWithParam<EmptyMsg> {
+                // Aceptada: se dejan los reintentos, que podrían reiniciar el aterrizaje en curso.
+                override fun onSuccess(result: EmptyMsg?) = runOnUiThread {
+                    controller.landingAccepted()
+                    event("Aterrizaje: OK")
+                }
+
+                override fun onFailure(error: IDJIError) =
+                    event("Aterrizaje falló: ${error.description() ?: error.errorCode()}")
+            },
+        )
     }
 
     /** El Mini 3 Pro se para a ~0,5 m del suelo y pide confirmación; la damos una vez por segundo. */
@@ -233,12 +302,12 @@ class MainActivity : Activity() {
         statusText.text = """
             MSDK: ${PruebaApp.sdkStatus}
             Dron: ${if (connected) "conectado" else "NO conectado"} · Simulador: ${if (SimulatorManager.getInstance().isSimulatorEnabled) "SÍ" else "no"}
-            Fase: ${controller.phase} · Altura: $alt · Volando: ${if (t.isFlying) "sí" else "no"}
+            Fase: ${controller.phase} · Altura: $alt · Volando: ${if (t.isFlying == true) "sí" else "no"} · Sin señal: ${keys.getValue(failsafeKey) ?: "?"}
             Último evento: $lastEvent
         """.trimIndent()
         val onGround = controller.phase == Phase.ON_GROUND
-        takeoffButton.isEnabled = onGround && connected && !t.isFlying
-        simulatorBox.isEnabled = onGround && connected && !t.isFlying
+        takeoffButton.isEnabled = onGround && connected && t.isFlying == false
+        simulatorBox.isEnabled = onGround && connected && t.isFlying == false
         takeoffButton.alpha = if (takeoffButton.isEnabled) 1f else 0.4f // desactivado debe verse distinto
     }
 
@@ -255,12 +324,14 @@ class MainActivity : Activity() {
             minHeight = dp(48)
             setOnCheckedChangeListener { _, checked -> setSimulator(checked) }
         }
-        takeoffButton = bigButton("DESPEGAR A 1,2 m", Color.rgb(0, 90, 160)) { controller.requestTakeoff() }
+        takeoffButton = bigButton("DESPEGAR", Color.rgb(0, 90, 160)) { controller.requestTakeoff() }
         val landButton = bigButton("ATERRIZAR", Color.rgb(180, 0, 0)) { controller.requestLanding() }
+        val closeButton = bigButton("CERRAR", Color.rgb(90, 90, 90)) { closeApp() }
         val buttons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(takeoffButton, LinearLayout.LayoutParams(0, dp(96), 1f).apply { marginEnd = pad })
-            addView(landButton, LinearLayout.LayoutParams(0, dp(96), 1f))
+            addView(landButton, LinearLayout.LayoutParams(0, dp(96), 1f).apply { marginEnd = pad })
+            addView(closeButton, LinearLayout.LayoutParams(0, dp(96), 0.6f))
         }
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

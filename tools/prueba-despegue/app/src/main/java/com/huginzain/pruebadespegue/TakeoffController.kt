@@ -1,32 +1,31 @@
 package com.huginzain.pruebadespegue
 
 /** Fases de la prueba de despegue. */
-enum class Phase { ON_GROUND, TAKING_OFF, CLIMBING, HOLDING, LANDING, MANUAL }
+enum class Phase { ON_GROUND, TAKING_OFF, HOLDING, LANDING, MANUAL }
 
-/** Telemetría mínima que necesita la prueba; `altitudeM` es null si aún no hay dato. */
-data class Telemetry(val isFlying: Boolean, val isAutoTakeoff: Boolean, val altitudeM: Double?)
+/** Telemetría mínima que necesita la prueba; `isFlying` y `altitudeM` son null si no hay enlace o dato. */
+data class Telemetry(val isFlying: Boolean?, val isAutoTakeoff: Boolean, val altitudeM: Double?)
 
 /** Orden que la actividad traduce a llamadas del MSDK. */
 sealed interface Command {
     data object None : Command
     data object TakeOff : Command
-    /** Mantener esta altura sobre el punto de despegue con joysticks virtuales. */
-    data class HoldAltitude(val meters: Double) : Command
+    /** Quedarse quieto: velocidad cero en los tres ejes con joysticks virtuales. */
+    data object Hover : Command
     data class Land(val reason: String) : Command
 }
 
 /**
- * Lógica pura de la prueba: despegar y mantenerse a [targetM], con abortos. El dron no debe pasar
- * de [maxAltitudeM]: [targetM] es la altura a la que ya lo deja el despegue automático (~1,2-1,3 m),
- * así que no hay subida que pueda pasarse.
- * Sin dependencias de DJI ni de Android, para probarla en la JVM. Se llama a 10 Hz con [tick].
+ * Lógica pura de la prueba: despegar, quedarse quieto a la altura del despegue automático
+ * (~1,2 m) y aterrizar, con abortos. La app nunca ordena subir, y aterriza si lee más de
+ * [maxAltitudeM]. Sin dependencias de DJI ni de Android, para probarla en la JVM. Se llama a
+ * 10 Hz con [tick].
  */
 class TakeoffController(
-    private val targetM: Double = 1.2,
-    private val toleranceM: Double = 0.15,
     private val maxAltitudeM: Double = 1.5,
-    private val phaseTimeoutMs: Long = 15_000,
+    private val takeoffTimeoutMs: Long = 15_000,
     private val telemetryTimeoutMs: Long = 1_000,
+    private val landRetryMs: Long = 2_000,
 ) {
     var phase = Phase.ON_GROUND
         private set
@@ -34,21 +33,21 @@ class TakeoffController(
     private var lastAltitudeMs = 0L
     private var takeoffRequested = false
     private var landRequested = false
-
-    init {
-        require(targetM + toleranceM < maxAltitudeM) {
-            "targetM + toleranceM (${targetM + toleranceM} m) debe quedar por debajo de maxAltitudeM ($maxAltitudeM m)"
-        }
-    }
+    private var landAccepted = false
 
     /** Botón DESPEGAR: solo vale en tierra. */
     fun requestTakeoff() {
         if (phase == Phase.ON_GROUND) takeoffRequested = true
     }
 
-    /** Botón ATERRIZAR: vale siempre (repite la orden si el aterrizaje falló; en tierra solo si vuela). */
+    /** Botón ATERRIZAR: vale siempre (en tierra solo si el dron vuela). */
     fun requestLanding() {
         landRequested = true
+    }
+
+    /** El dron ha aceptado la orden de aterrizar: ya no se reintenta sola (el botón sí la repite). */
+    fun landingAccepted() {
+        landAccepted = true
     }
 
     /** El mando ha recuperado el control: la app deja de enviar órdenes de vuelo. */
@@ -63,58 +62,55 @@ class TakeoffController(
 
         if (phase == Phase.MANUAL) {
             if (landRequested) return land("aterrizaje pedido", nowMs)
-            if (!t.isFlying) enter(Phase.ON_GROUND, nowMs)
+            if (t.isFlying == false) enter(Phase.ON_GROUND, nowMs)
             return Command.None
         }
 
         if (phase == Phase.ON_GROUND) {
             // Vuela pese a estar «en tierra»: la app se reinició en vuelo. ATERRIZAR debe funcionar.
+            // Sin enlace no se sabe si vuela: la petición queda pendiente hasta saberlo.
             if (landRequested) {
-                landRequested = false
-                if (t.isFlying) return land("aterrizaje pedido", nowMs)
+                if (t.isFlying == true) return land("aterrizaje pedido", nowMs)
+                if (t.isFlying == false) landRequested = false
             }
             if (!takeoffRequested) return Command.None
             takeoffRequested = false
+            if (t.isFlying != false) return Command.None // sin enlace o ya en vuelo: no se despega
             lastAltitudeMs = nowMs
             enter(Phase.TAKING_OFF, nowMs)
             return Command.TakeOff
         }
         if (phase == Phase.LANDING) {
-            if (landRequested) {
+            if (t.isFlying == false) {
                 landRequested = false
-                if (t.isFlying) return land("aterrizaje pedido de nuevo", nowMs)
+                enter(Phase.ON_GROUND, nowMs)
+                return Command.None
             }
-            if (!t.isFlying) enter(Phase.ON_GROUND, nowMs)
+            // La orden puede perderse (pasó el 19/11/2026 al cortarse el enlace): se repite sola
+            // hasta que el dron la acepta.
+            if (landRequested) return land("aterrizaje pedido de nuevo", nowMs)
+            if (!landAccepted && nowMs - phaseStartMs > landRetryMs) return land("reintento", nowMs)
             return Command.None
         }
 
         abortReason(t, nowMs)?.let { return land(it, nowMs) }
 
-        return when (phase) {
-            Phase.TAKING_OFF -> {
-                if (t.isFlying && !t.isAutoTakeoff) enter(Phase.CLIMBING, nowMs)
-                if (phase == Phase.CLIMBING) Command.HoldAltitude(targetM) else Command.None
-            }
-            Phase.CLIMBING -> {
-                val alt = t.altitudeM
-                if (alt != null && Math.abs(alt - targetM) <= toleranceM) enter(Phase.HOLDING, nowMs)
-                Command.HoldAltitude(targetM)
-            }
-            else -> Command.HoldAltitude(targetM) // HOLDING
-        }
+        if (phase == Phase.TAKING_OFF && t.isFlying == true && !t.isAutoTakeoff) enter(Phase.HOLDING, nowMs)
+        return if (phase == Phase.HOLDING) Command.Hover else Command.None
     }
 
     private fun abortReason(t: Telemetry, nowMs: Long): String? = when {
         landRequested -> "aterrizaje pedido"
-        phase != Phase.TAKING_OFF && !t.isFlying -> "el dron ya no vuela"
+        phase == Phase.HOLDING && t.isFlying == false -> "el dron ya no vuela"
         t.altitudeM != null && t.altitudeM > maxAltitudeM -> "altura ${t.altitudeM} m > $maxAltitudeM m"
         nowMs - lastAltitudeMs > telemetryTimeoutMs -> "sin dato de altura"
-        phase != Phase.HOLDING && nowMs - phaseStartMs > phaseTimeoutMs -> "tiempo agotado en $phase"
+        phase == Phase.TAKING_OFF && nowMs - phaseStartMs > takeoffTimeoutMs -> "tiempo agotado en $phase"
         else -> null
     }
 
     private fun land(reason: String, nowMs: Long): Command {
         landRequested = false
+        landAccepted = false
         enter(Phase.LANDING, nowMs)
         return Command.Land(reason)
     }

@@ -1,10 +1,19 @@
 # Prueba de despegue a 1,2 m (Mini 3 Pro + DJI RC Pro)
 
-App Android mínima para probar el MSDK V5 5.18.0. Tiene dos botones:
+App Android mínima para probar el MSDK V5 5.18.0. Tiene tres botones:
 
-- **DESPEGAR A 1,2 m**: despegue automático, que ya deja el dron a ~1,2-1,3 m. Después mantiene
-  1,2 m sobre el punto de despegue con joysticks virtuales. No debe pasar nunca de 1,5 m.
-- **ATERRIZAR**: aterrizaje automático. Confirma sola la parada a unos 0,5 m del suelo.
+- **DESPEGAR**: despegue automático, que deja el dron a ~1,2 m. Después lo mantiene quieto con
+  joysticks virtuales (velocidad cero): **la app nunca ordena subir**. Si lee más de 1,5 m, aterriza.
+- **ATERRIZAR**: aterrizaje automático; la orden se repite cada 2 s hasta que el dron está en
+  tierra. Confirma sola la parada a unos 0,5 m del suelo.
+- **CERRAR**: devuelve el control al mando (el dron se queda quieto donde está) y cierra la app
+  cuando el dron lo confirma; si está aterrizando, espera a que termine. Una segunda pulsación
+  cierra sin esperar.
+
+Al conectar con el dron, la app fija la acción de pérdida de señal en **estacionario** (`Sin señal:
+HOVER` en pantalla), para que no intente volver a casa, que hace subir al dron. **Ese ajuste se
+queda guardado en el dron**: antes de volar en exterior con DJI Fly, vuelve a ponerlo en «Volver a
+casa» (*Seguridad → Acción ante pérdida de señal*).
 
 También tiene la casilla **Modo simulador (motores parados)**: con ella marcada, el dron vuela solo
 dentro del simulador del MSDK.
@@ -18,7 +27,7 @@ Abortos automáticos (aterriza sola):
 | --- | --- |
 | Altura | > 1,5 m |
 | Sin dato de altura | > 1 s |
-| Despegue o subida sin terminar | > 15 s |
+| Despegue sin terminar | > 15 s |
 | Fallo al activar los joysticks virtuales | — |
 
 Si el piloto recupera el control con el mando (botón de pausa), la app deja de enviar órdenes. El
@@ -77,17 +86,18 @@ registrar la App Key.
 1. Pon el dron sobre una superficie plana y enciende el dron y el mando.
 2. Abre la app. Espera a ver `MSDK: App Key registrada` y `Dron: conectado`.
 3. Marca **Modo simulador** y espera a ver `Simulador: SÍ`. Los motores no arrancan en el simulador.
-4. Pulsa **DESPEGAR A 1,2 m**. La fase debe pasar por
-   `TAKING_OFF → CLIMBING → HOLDING`, con la altura estable en
-   1,20 m ± 0,15 m y sin pasar nunca de 1,50 m.
+4. Comprueba que pone `Sin señal: HOVER`. Pulsa **DESPEGAR**. La fase debe pasar por
+   `TAKING_OFF → HOLDING`, con la altura estable en torno a 1,2 m y sin pasar nunca de 1,50 m.
 5. Pulsa **ATERRIZAR**. La fase pasa a `LANDING` y después a `ON_GROUND`.
 6. Repite la prueba 3 veces. Prueba también el botón de pausa del mando en `HOLDING`: la fase
-   debe pasar a `MANUAL`.
+   debe pasar a `MANUAL`. Prueba también **CERRAR** en `HOLDING`: la app se cierra y el simulador
+   sigue en estacionario.
 
 **Después, de verdad:**
 
 - Desmarca el simulador.
-- Necesitas un espacio despejado con al menos 2,5 m de altura libre, sin personas debajo y con el
+- Necesitas un espacio despejado con al menos 4 m de altura libre (el 19/11/2026 el dron subió hasta un techo de ~2,5 m; causa
+  sin confirmar), sin personas debajo y con el
   suelo con textura (los sensores de abajo lo necesitan en interior).
 - El piloto debe tener el mando en la mano, listo para el botón de pausa o para aterrizar a mano.
 
@@ -101,7 +111,6 @@ Repite los pasos 4 y 5.
 | `Dron: NO conectado` | DJI Fly sigue abierto, o el dron está apagado o sin emparejar (emparejar con DJI Fly) |
 | Error «binding device mismatch» | Se cambió de mando: vuelve a emparejar con DJI Fly |
 | `Despegue falló: …` | Brújula sin calibrar, batería baja, motores bloqueados o zona restringida; lee el mensaje |
-| Se queda en `CLIMBING` y aterriza a los 15 s | El dron no se estabiliza en 1,20 m ± 0,15 m o no acepta la altura por joysticks virtuales: revisar en el simulador el modo `VerticalControlMode.POSITION` |
-| Mensajes del MSDK | En el PC: `adb logcat -s PruebaDespegue` |
+| Mensajes del MSDK | En el PC: `adb logcat -s PruebaDespegue`. Durante el vuelo hay una traza a 2 Hz (`T fase=… alt=… ultra=… vz=… modo=…`) |
 | La app se cierra nada más abrirla (`NoClassDefFoundError` en `adb logcat -b crash`) | Se compiló como depurable: el protector del MSDK no arranca así. `app/build.gradle.kts` debe tener `debug { isDebuggable = false }` |
 | El enlace se corta cada ~6 s (`Enlace con el controlador de vuelo: NO` en logcat; aterriza por «sin dato de altura») | DJI Fly sigue abierto en segundo plano y compite por el dron. Ciérralo del todo (recientes → deslizar) o `adb shell am force-stop dji.go.v5`. Medido el 19/11/2026 en el RC Pro: 9 cortes en 166 s con DJI Fly abierto, 0 en 90 s cerrado |
