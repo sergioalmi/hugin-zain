@@ -67,6 +67,7 @@ class MainActivity : Activity() {
     private var enablingSticks = false
     private var closing = false
     private var lastReleaseMs = 0L
+    private var lastFailsafeMs = 0L
     private var lastConfirmMs = 0L
     @Volatile private var lastEvent = "" // lo escriben callbacks del MSDK desde otros hilos
     private var wasConnected: Boolean? = null
@@ -123,13 +124,12 @@ class MainActivity : Activity() {
         if (connected != wasConnected) {
             wasConnected = connected
             Log.i(PruebaApp.TAG, "Enlace con el controlador de vuelo: ${if (connected) "SÍ" else "NO"}")
-            // Si se pierde la señal del mando, el dron se queda quieto en vez de volver a casa (que sube).
-            if (connected) keys.setValue(failsafeKey, FailsafeAction.HOVER, logCallback("Sin señal → estacionario"))
         }
         val telemetry = Telemetry(
             isFlying = if (connected) keys.getValue(isFlyingKey) else null,
             isAutoTakeoff = keys.getValue(flightModeKey) == FlightMode.AUTO_TAKE_OFF,
             altitudeM = if (connected) keys.getValue(altitudeKey) else null,
+            isLanding = connected && keys.getValue(flightModeKey) in LANDING_MODES,
         )
         when (val cmd = controller.tick(telemetry, SystemClock.elapsedRealtime())) {
             Command.None -> Unit
@@ -139,6 +139,7 @@ class MainActivity : Activity() {
         }
         if (controller.phase == Phase.LANDING) confirmLandingIfAsked()
         if (controller.phase != Phase.HOLDING) releaseSticks()
+        if (connected) ensureHoverOnSignalLoss()
         // CERRAR espera a que el dron suelte los joysticks y a que termine un aterrizaje en curso.
         if (closing && !sticksEnabled && !enablingSticks && controller.phase != Phase.LANDING) exit()
         logTelemetry(telemetry)
@@ -217,6 +218,14 @@ class MainActivity : Activity() {
         sticks.setVirtualStickAdvancedModeEnabled(false)
     }
 
+    /** Si se pierde la señal del mando, el dron se queda quieto en vez de volver a casa (que sube). */
+    private fun ensureHoverOnSignalLoss() {
+        val now = SystemClock.elapsedRealtime()
+        if (keys.getValue(failsafeKey) == FailsafeAction.HOVER || now - lastFailsafeMs < 5_000) return
+        lastFailsafeMs = now
+        keys.setValue(failsafeKey, FailsafeAction.HOVER, logCallback("Sin señal → estacionario"))
+    }
+
     /** Devuelve el control al mando; se repite cada segundo hasta que el dron lo confirma. */
     private fun releaseSticks() {
         val now = SystemClock.elapsedRealtime()
@@ -240,11 +249,7 @@ class MainActivity : Activity() {
         keys.performAction(
             KeyTools.createKey(FlightControllerKey.KeyStartAutoLanding),
             object : CommonCallbacks.CompletionCallbackWithParam<EmptyMsg> {
-                // Aceptada: se dejan los reintentos, que podrían reiniciar el aterrizaje en curso.
-                override fun onSuccess(result: EmptyMsg?) = runOnUiThread {
-                    controller.landingAccepted()
-                    event("Aterrizaje: OK")
-                }
+                override fun onSuccess(result: EmptyMsg?) = event("Aterrizaje: OK")
 
                 override fun onFailure(error: IDJIError) =
                     event("Aterrizaje falló: ${error.description() ?: error.errorCode()}")
@@ -361,5 +366,6 @@ class MainActivity : Activity() {
 
     private companion object {
         const val TICK_MS = 100L // 10 Hz; DJI recomienda enviar entre 5 y 25 Hz
+        val LANDING_MODES = setOf(FlightMode.AUTO_LANDING, FlightMode.FORCE_LANDING, FlightMode.ATTI_LANDING)
     }
 }

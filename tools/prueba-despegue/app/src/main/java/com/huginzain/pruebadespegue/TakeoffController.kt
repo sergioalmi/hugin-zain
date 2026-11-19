@@ -4,7 +4,13 @@ package com.huginzain.pruebadespegue
 enum class Phase { ON_GROUND, TAKING_OFF, HOLDING, LANDING, MANUAL }
 
 /** Telemetría mínima que necesita la prueba; `isFlying` y `altitudeM` son null si no hay enlace o dato. */
-data class Telemetry(val isFlying: Boolean?, val isAutoTakeoff: Boolean, val altitudeM: Double?)
+data class Telemetry(
+    val isFlying: Boolean?,
+    val isAutoTakeoff: Boolean,
+    val altitudeM: Double?,
+    /** El dron está en modo de aterrizaje automático. */
+    val isLanding: Boolean = false,
+)
 
 /** Orden que la actividad traduce a llamadas del MSDK. */
 sealed interface Command {
@@ -33,7 +39,7 @@ class TakeoffController(
     private var lastAltitudeMs = 0L
     private var takeoffRequested = false
     private var landRequested = false
-    private var landAccepted = false
+    private var landingSeen = false
 
     /** Botón DESPEGAR: solo vale en tierra. */
     fun requestTakeoff() {
@@ -43,11 +49,6 @@ class TakeoffController(
     /** Botón ATERRIZAR: vale siempre (en tierra solo si el dron vuela). */
     fun requestLanding() {
         landRequested = true
-    }
-
-    /** El dron ha aceptado la orden de aterrizar: ya no se reintenta sola (el botón sí la repite). */
-    fun landingAccepted() {
-        landAccepted = true
     }
 
     /** El mando ha recuperado el control: la app deja de enviar órdenes de vuelo. */
@@ -86,10 +87,20 @@ class TakeoffController(
                 enter(Phase.ON_GROUND, nowMs)
                 return Command.None
             }
-            // La orden puede perderse (pasó el 19/11/2026 al cortarse el enlace): se repite sola
-            // hasta que el dron la acepta.
+            if (t.isLanding) {
+                landingSeen = true
+                landRequested = false
+                return Command.None
+            }
+            // Empezó a aterrizar y ya no: el piloto lo canceló con el mando y manda él.
+            if (landingSeen && t.isFlying == true) {
+                phase = Phase.MANUAL
+                return Command.None
+            }
+            // La orden puede perderse (sin enlace) o aceptarse sin efecto (al final del despegue
+            // automático); las dos pasaron el 19/11/2026. Se repite hasta ver el modo de aterrizaje.
             if (landRequested) return land("aterrizaje pedido de nuevo", nowMs)
-            if (!landAccepted && nowMs - phaseStartMs > landRetryMs) return land("reintento", nowMs)
+            if (nowMs - phaseStartMs > landRetryMs) return land("reintento", nowMs)
             return Command.None
         }
 
@@ -110,7 +121,7 @@ class TakeoffController(
 
     private fun land(reason: String, nowMs: Long): Command {
         landRequested = false
-        landAccepted = false
+        landingSeen = false
         enter(Phase.LANDING, nowMs)
         return Command.Land(reason)
     }

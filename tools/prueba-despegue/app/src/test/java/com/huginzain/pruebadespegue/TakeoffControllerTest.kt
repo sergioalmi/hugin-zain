@@ -89,14 +89,39 @@ class TakeoffControllerTest {
         assertTrue(c.tick(flying(1.2), 4_302) is Command.Land)
     }
 
+    private fun landingMode(alt: Double) = flying(alt).copy(isLanding = true)
+
     @Test
-    fun `aceptada la orden deja de reintentar pero el boton la repite`() {
-        val c = landing()
-        c.landingAccepted()
-        assertEquals(Command.None, c.tick(flying(0.8), 60_000))
+    fun `orden aceptada sin efecto se repite hasta ver el modo de aterrizaje`() {
+        val c = landing() // orden en t = 300; el dron sigue en estacionario (visto el 19/11/2026)
+        assertTrue(c.tick(flying(1.4), 2_301) is Command.Land)
+        assertTrue(c.tick(flying(1.4), 4_302) is Command.Land)
+        assertEquals(Command.None, c.tick(landingMode(1.2), 4_400))
+        assertEquals(Command.None, c.tick(landingMode(0.5), 60_000)) // aterrizando: no se repite
         c.requestLanding()
-        assertTrue(c.tick(flying(0.8), 60_100) is Command.Land)
-        assertTrue(c.tick(flying(0.8), 62_101) is Command.Land) // la nueva orden aún no consta aceptada
+        assertEquals(Command.None, c.tick(landingMode(0.4), 60_100)) // ni con el botón
+        c.tick(ground, 60_200)
+        assertEquals(Phase.ON_GROUND, c.phase)
+        assertEquals(Command.None, c.tick(ground, 60_300)) // la petición no queda pendiente
+    }
+
+    @Test
+    fun `si el piloto cancela el aterrizaje la app pasa a manual y no insiste`() {
+        val c = landing()
+        c.tick(landingMode(1.0), 400)
+        assertEquals(Command.None, c.tick(flying(1.0), 500))
+        assertEquals(Phase.MANUAL, c.phase)
+        assertEquals(Command.None, c.tick(flying(1.0), 60_000))
+        c.requestLanding() // el botón sigue valiendo
+        assertTrue(c.tick(flying(1.0), 60_100) is Command.Land)
+    }
+
+    @Test
+    fun `aterrizaje visto y luego sin enlace sigue en LANDING`() {
+        val c = landing()
+        c.tick(landingMode(1.0), 400)
+        assertEquals(Command.None, c.tick(noLink, 500))
+        assertEquals(Phase.LANDING, c.phase)
     }
 
     @Test
