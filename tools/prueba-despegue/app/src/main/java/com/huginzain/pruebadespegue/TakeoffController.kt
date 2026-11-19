@@ -28,9 +28,12 @@ sealed interface Command {
  * 10 Hz con [tick].
  */
 class TakeoffController(
-    private val maxAltitudeM: Double = 1.5,
-    /** Altura a la que la app corta el despegue automático, que en vuelo real sube hasta ~1,6 m. */
-    private val takeoverAltitudeM: Double = 0.8,
+    private val maxAltitudeM: Double = 1.0,
+    /**
+     * Altura a la que la app corta el despegue automático, que en vuelo real sube hasta ~1,6 m.
+     * En simulador el dron sube ~0,3 m más desde que se alcanza hasta que obedece.
+     */
+    private val takeoverAltitudeM: Double = 0.5,
     private val takeoffTimeoutMs: Long = 15_000,
     private val telemetryTimeoutMs: Long = 1_000,
     private val landRetryMs: Long = 2_000,

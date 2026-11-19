@@ -1,9 +1,12 @@
-# Prueba de despegue a 1,2 m (Mini 3 Pro + DJI RC Pro)
+# Prueba de despegue con límite de 1 m (Mini 3 Pro + DJI RC Pro)
 
 App Android mínima para probar el MSDK V5 5.18.0. Tiene tres botones:
 
-- **DESPEGAR**: despegue automático, que deja el dron a ~1,2 m. Después lo mantiene quieto con
-  joysticks virtuales (velocidad cero): **la app nunca ordena subir**. Si lee más de 1,5 m, aterriza.
+- **DESPEGAR**: despegue automático. El dron no debe pasar de **1 m**, y su despegue automático
+  sube solo hasta ~1,6 m sin dejar que la app tome el control (`CONTROL_AUTH_TAKING_OFF`). Por eso,
+  al llegar a 0,5 m la app pide el control y, como el dron lo rechaza, ordena aterrizar: el vuelo es
+  un salto de menos de 1 m, sin estacionario. **La app nunca ordena subir**; si lee más de 1 m,
+  aterriza.
 - **ATERRIZAR**: aterrizaje automático; la orden se repite cada 2 s hasta que el dron está en
   tierra. Confirma sola la parada a unos 0,5 m del suelo.
 - **CERRAR**: devuelve el control al mando (el dron se queda quieto donde está) y cierra la app
@@ -25,7 +28,7 @@ Abortos automáticos (aterriza sola):
 
 | Caso | Límite |
 | --- | --- |
-| Altura | > 1,5 m |
+| Altura | > 1 m |
 | Sin dato de altura | > 1 s |
 | Despegue sin terminar | > 15 s |
 | Fallo al activar los joysticks virtuales | — |
@@ -85,9 +88,13 @@ registrar la App Key.
 
 1. Pon el dron sobre una superficie plana y enciende el dron y el mando.
 2. Abre la app. Espera a ver `MSDK: App Key registrada` y `Dron: conectado`.
-3. Marca **Modo simulador** y espera a ver `Simulador: SÍ`. Los motores no arrancan en el simulador.
+3. Marca **Modo simulador** y espera a ver `Simulador: SÍ` y la casilla marcada (la casilla solo
+   se marca cuando el dron confirma el simulador; si no se marca, vuelve a pulsarla). Los motores no arrancan en el simulador.
 4. Comprueba que pone `Sin señal: HOVER`. Pulsa **DESPEGAR**. La fase debe pasar por
-   `TAKING_OFF → HOLDING`, con la altura estable en torno a 1,2 m y sin pasar nunca de 1,50 m.
+   `TAKING_OFF → HOLDING → LANDING → ON_GROUND` sin tocar nada, con «No se pudieron activar los
+   joysticks: CONTROL_AUTH_TAKING_OFF» y sin pasar de 1,00 m (el 19/11/2026, con el corte a 0,8 m,
+   el máximo fue 1,1 m). Tras un vuelo simulado hay que apagar y encender el dron: el siguiente
+   despegue falla con `StartTakeoff:-7`.
 5. Pulsa **ATERRIZAR**. La fase pasa a `LANDING` y después a `ON_GROUND`.
 6. Repite la prueba 3 veces. Prueba también el botón de pausa del mando en `HOLDING`: la fase
    debe pasar a `MANUAL`. Prueba también **CERRAR** en `HOLDING`: la app se cierra y el simulador

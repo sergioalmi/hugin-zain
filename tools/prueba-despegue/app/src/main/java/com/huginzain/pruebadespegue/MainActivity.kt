@@ -320,6 +320,7 @@ class MainActivity : Activity() {
         takeoffButton.isEnabled = onGround && connected && t.isFlying == false
         simulatorBox.isEnabled = onGround && connected && t.isFlying == false
         takeoffButton.alpha = if (takeoffButton.isEnabled) 1f else 0.4f // desactivado debe verse distinto
+        simulatorBox.isChecked = SimulatorManager.getInstance().isSimulatorEnabled
     }
 
     private fun buildLayout(): LinearLayout {
@@ -333,7 +334,8 @@ class MainActivity : Activity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             setTextColor(Color.WHITE)
             minHeight = dp(48)
-            setOnCheckedChangeListener { _, checked -> setSimulator(checked) }
+            // La casilla muestra el estado real del simulador (render); el clic solo lo pide.
+            setOnClickListener { setSimulator(isChecked) }
         }
         takeoffButton = bigButton("DESPEGAR", Color.rgb(0, 90, 160)) { controller.requestTakeoff() }
         val landButton = bigButton("ATERRIZAR", Color.rgb(180, 0, 0)) { controller.requestLanding() }
