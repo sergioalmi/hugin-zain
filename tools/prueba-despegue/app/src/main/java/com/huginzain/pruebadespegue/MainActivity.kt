@@ -6,6 +6,7 @@ import android.graphics.Typeface
 import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
+import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.ColorUtils
 import android.os.BatteryManager
 import android.text.SpannableStringBuilder
@@ -29,6 +30,7 @@ import android.widget.CheckBox
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.view.ViewCompat
@@ -143,6 +145,18 @@ class MainActivity : Activity() {
 
     private val streams = MediaDataCenter.getInstance().cameraStreamManager
     private lateinit var detector: PersonDetector
+    private val link by lazy { MuninLink(this) }
+    private val videoServer by lazy { VideoServer(link) }
+    private val faceFeed by lazy { FaceFeed(link) }
+    private lateinit var camerasPanel: CamerasPanel
+    private lateinit var camerasButton: Button
+    private lateinit var linkStatus: TextView
+    private lateinit var linkButton: Button
+    private lateinit var faceCard: LinearLayout
+    private lateinit var faceName: TextView
+    private lateinit var facePhoto: ImageView
+    private var faceOpen = true
+    private var facePhotoShown: android.graphics.Bitmap? = null
     private lateinit var boxOverlay: BoxOverlay
     private lateinit var statusText: TextView
     private lateinit var simulatorBox: CheckBox
@@ -161,7 +175,12 @@ class MainActivity : Activity() {
     private lateinit var timeChip: TextView
     private lateinit var rearChip: TextView
     private lateinit var warningText: TextView
+    /** Tipografía de marca (Michroma, res/font): marca, títulos de sección, pestañas y teclas. */
+    private val DISPLAY: Typeface by lazy { ResourcesCompat.getFont(this, R.font.michroma) ?: CONDENSED_BOLD }
     private lateinit var countdownText: TextView
+    private lateinit var countdownRing: View
+    private lateinit var countdownBox: FrameLayout
+    private var lastCountdown: Int? = null
 
     private val loop = object : Runnable {
         override fun run() {
@@ -193,6 +212,10 @@ class MainActivity : Activity() {
         setContentView(buildLayout())
         detector = PersonDetector(this)
         streams.addFrameListener(ComponentIndexType.LEFT_OR_MAIN, ICameraStreamManager.FrameFormat.RGBA_8888, detector)
+        streams.addFrameListener(ComponentIndexType.LEFT_OR_MAIN, ICameraStreamManager.FrameFormat.RGBA_8888, videoServer)
+        videoServer.start()
+        faceFeed.start()
+        link.start()
         PerceptionManager.getInstance().addObstacleDataListener(obstacleListener)
         sticks.setVirtualStickStateListener(stickListener)
         // El bucle no se para en segundo plano: de él dependen el techo, los abortos y los reintentos.
@@ -202,6 +225,11 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         handler.removeCallbacks(loop)
         streams.removeFrameListener(detector)
+        streams.removeFrameListener(videoServer)
+        videoServer.stop()
+        faceFeed.stop()
+        link.stop()
+        camerasPanel.show(false)
         PerceptionManager.getInstance().removeObstacleDataListener(obstacleListener)
         sticks.removeVirtualStickStateListener(stickListener)
         // Quitada de recientes: último intento de devolver el control al mando.
@@ -644,12 +672,34 @@ class MainActivity : Activity() {
         val droneBattery = t.batteryPercent
         val lowDrone = connected && droneBattery != null && droneBattery < LOW_DRONE_BATTERY
         val lowRc = rcBattery != null && rcBattery < LOW_RC_BATTERY
+        // Datos del dron para Munin (solo salen si este mando está enrolado: ver MuninLink).
+        link.telemetry = "bat=${droneBattery ?: ""}&mando=${rcBattery ?: ""}" +
+            "&alt=${t.altitudeM?.let { String.format(java.util.Locale.US, "%.1f", it) } ?: ""}" +
+            "&estado=" + java.net.URLEncoder.encode(stateWords(connected, phase, t), "UTF-8") + "&conectado=$connected"
+        linkStatus.text = link.describe()
+        linkStatus.setTextColor(when (link.state) {
+            MuninLink.State.ENROLLED -> ACCENT
+            MuninLink.State.PENDING, MuninLink.State.NO_PC -> AMBER
+            MuninLink.State.REJECTED -> SOFT_RED
+            MuninLink.State.OFF -> DIM
+        })
+        linkButton.text = if (link.wanted || link.enrolled) "Desenrolar" else "Enrolar"
 
         // Barra de arriba: lo que hay que ver de un vistazo.
         setChip(stateChip, if (simulating) "Estado (simulador)" else "Estado", stateWords(connected, phase, t), alert = !connected)
         val target = controller.targetAltitudeM
         setChip(altitudeChip, "Altura", (t.altitudeM?.let(::meters) ?: "—") + (target?.let { " → ${meters(it)}" } ?: ""))
-        setChip(distanceChip, "Persona", controller.personDistance(t)?.let { (d, estimated) -> (if (estimated) "≈ " else "") + meters(d) } ?: "—")
+        val distance = controller.personDistance(t)?.let { (d, estimated) -> (if (estimated) "≈ " else "") + meters(d) }
+        setChip(distanceChip, "Persona", distance ?: "—")
+        // Recuadro de la esquina: quién es (lo reconocen las cámaras del PC), a cuánto está y su foto.
+        val faceLabel = FaceFeed.label(faceFeed.face, detector.person(now) != null, distance)
+        faceCard.visibility = if (faceOpen && faceLabel != null) View.VISIBLE else View.GONE
+        if (faceLabel != null) {
+            faceName.text = faceLabel
+            val photo = faceFeed.face?.photo
+            if (photo !== facePhotoShown) { facePhoto.setImageBitmap(photo); facePhotoShown = photo }
+            facePhoto.visibility = if (photo != null) View.VISIBLE else View.GONE
+        }
         // Las baterías van aparte, pequeñas y en una esquina: avisan sin tapar nada. El calor sí sale en la franja.
         val temp = keys.getValue(batteryTempKey)?.let { " · %.0f °C".format(it) } ?: ""
         droneBatteryText.text = "Dron ${droneBattery?.let { "$it %" } ?: "—"}$temp${if (lowDrone) " (baja)" else ""}"
@@ -669,6 +719,9 @@ class MainActivity : Activity() {
             takeoffRefusal?.takeIf { now - it.second < REFUSAL_SHOW_MS }?.let { add(it.first) }
         }
         val info = buildList {
+            // Las baterías viven en el menú: si bajan, el aviso tiene que verse sin abrirlo.
+            if (lowDrone) add("Batería del dron baja: $droneBattery %")
+            if (lowRc) add("Batería del mando baja: $rcBattery %")
             if (controller.autoArmed && controller.autoCountdownS == null) {
                 add(controller.autoBlocker?.let { "Despegue automático en espera: $it" } ?: "Despegue automático: te veo, no te muevas")
             }
@@ -681,8 +734,20 @@ class MainActivity : Activity() {
             warningText.background = rounded(if (critical.isEmpty()) AMBER else RED)
         }
         val countdown = controller.autoCountdownS
-        countdownText.visibility = if (countdown == null) View.GONE else View.VISIBLE
-        countdownText.text = "Despegando en $countdown"
+        countdownBox.visibility = if (countdown == null) View.GONE else View.VISIBLE
+        if (countdown != lastCountdown) {
+            lastCountdown = countdown
+            if (countdown != null) {
+                // Salida de carrera, pero sobria: cada número entra grande y transparente y se asienta.
+                countdownText.text = countdown.toString()
+                countdownText.setTextColor(if (countdown <= 1) ACCENT else Color.WHITE)
+                countdownText.scaleX = 1.8f; countdownText.scaleY = 1.8f; countdownText.alpha = 0f
+                countdownText.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(350)
+                    .setInterpolator(android.view.animation.DecelerateInterpolator(2f)).start()
+                countdownRing.scaleX = 1.08f; countdownRing.scaleY = 1.08f
+                countdownRing.animate().scaleX(1f).scaleY(1f).setDuration(350).start()
+            }
+        }
 
         statusText.text = """
             MSDK: ${PruebaApp.sdkStatus}
@@ -704,6 +769,7 @@ class MainActivity : Activity() {
         landButton.shown(inAir) // nunca se pliega
         upButton.shown(inAir && buttonsOpen)
         downButton.shown(inAir && buttonsOpen)
+        camerasButton.shown(buttonsOpen)
         takeoffButton.isEnabled = canTakeOff
         simulatorBox.isEnabled = canTakeOff
         autoBox.isEnabled = canTakeOff
@@ -771,12 +837,35 @@ class MainActivity : Activity() {
                 override fun surfaceDestroyed(holder: SurfaceHolder) = streams.removeCameraStreamSurface(holder.surface)
             })
         }
+        // Cuenta atrás del despegue automático: círculo grafito con aro cian fino, etiqueta y número grande.
         countdownText = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 56f)
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Color.BLACK)
-            background = rounded(AMBER)
-            setPadding(dp(32), dp(12), dp(32), dp(12))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 80f)
+            typeface = DISPLAY
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+        }
+        countdownRing = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.argb(200, 11, 13, 16))
+                setStroke(dp(2), ACCENT)
+            }
+        }
+        countdownBox = FrameLayout(this).apply {
+            addView(countdownRing, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                addView(TextView(context).apply {
+                    text = "DESPEGUE"
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    typeface = DISPLAY
+                    letterSpacing = 0.15f
+                    setTextColor(DIM)
+                })
+                addView(countdownText)
+            }, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
             visibility = View.GONE
         }
         return FrameLayout(this).apply {
@@ -784,17 +873,25 @@ class MainActivity : Activity() {
             addView(video, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             boxOverlay = BoxOverlay(context)
             addView(boxOverlay, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            // Las cámaras van debajo de los controles: la barra de arriba y ATERRIZAR siguen a la vista.
+            camerasPanel = CamerasPanel(context, link) { shape(Color.argb(255, 20, 24, 28), EDGE, 6) }
+            val panelGap = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT).apply { setMargins(dp(16), dp(130), dp(16), dp(100)) }
+            addView(camerasPanel, panelGap)
+            // Ampliada ocupa toda la pantalla (los controles siguen encima); sin ampliar vuelve a su hueco.
+            camerasPanel.onZoom = { big ->
+                camerasPanel.layoutParams = if (big) FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT) else panelGap
+            }
             addView(buildControls(), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-            addView(countdownText, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
+            addView(countdownBox, FrameLayout.LayoutParams(dp(220), dp(220), Gravity.CENTER))
         }
     }
 
-    private fun buildControls(): LinearLayout {
+    private fun buildControls(): View {
         val pad = dp(16)
         val gap = dp(8)
         fun chip() = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
-            typeface = CONDENSED_BOLD // estrecha: caben los siete datos en una fila
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = DISPLAY
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             setPadding(dp(12), dp(4), dp(12), dp(6))
@@ -803,8 +900,8 @@ class MainActivity : Activity() {
         altitudeChip = chip()
         distanceChip = chip()
         fun smallPill() = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            typeface = CONDENSED_BOLD
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = DISPLAY
             background = shape(SMOKE, null, PILL)
             setPadding(dp(10), dp(2), dp(10), dp(2))
         }
@@ -831,29 +928,69 @@ class MainActivity : Activity() {
         }
         // Los avisos de la franja no se pliegan: siguen saliendo con el resumen plegado.
         val summaryHeader = foldHeader("Resumen", open = true) { chipsScroll.visibility = if (it) View.VISIBLE else View.GONE }
+        // Menú lateral deslizante: todo lo que no es DESPEGAR/ATERRIZAR, para dejar ver el vídeo.
+        lateinit var drawer: FrameLayout
+        fun openMenu(open: Boolean) {
+            val hidden = -(if (drawer.width > 0) drawer.width else dp(340)).toFloat() - pad
+            if (open) {
+                drawer.visibility = View.VISIBLE
+                drawer.translationX = hidden
+                drawer.animate().translationX(0f).setDuration(220).withEndAction(null).start()
+            } else {
+                drawer.animate().translationX(hidden).setDuration(180).withEndAction { drawer.visibility = View.GONE }.start()
+            }
+        }
+        val menuButton = key("☰  Menú", SMOKE, primary = false) { openMenu(drawer.visibility != View.VISIBLE) }
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(summaryHeader, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+            addView(menuButton, LinearLayout.LayoutParams(dp(150), dp(56)))
             addView(chipsScroll, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply {
                 marginStart = gap
-                marginEnd = dp(170) // sitio para las baterías, en la esquina
+                marginEnd = gap
             })
         }
         warningText = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-            setTypeface(typeface, Typeface.BOLD)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = DISPLAY
             gravity = Gravity.CENTER
             setPadding(dp(16), dp(6), dp(16), dp(6))
             visibility = View.GONE
         }
         statusText = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f); typeface = DISPLAY
             setTextColor(Color.WHITE)
             background = rounded(PANEL)
             setPadding(dp(8), dp(4), dp(8), dp(4))
         }
         val statusHeader = foldHeader("Datos del dron", open = false) { statusText.visibility = if (it) View.VISIBLE else View.GONE }
+        facePhoto = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            clipToOutline = true
+            background = shape(SMOKE, null, KEY)
+        }
+        faceName = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = DISPLAY
+            setTextColor(Color.WHITE)
+        }
+        faceCard = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = shape(SMOKE, EDGE, KEY)
+            foreground = Brackets(ACCENT, dp(10).toFloat(), dp(2).toFloat())
+            setPadding(dp(8), dp(8), dp(16), dp(8))
+            addView(facePhoto, LinearLayout.LayoutParams(dp(72), dp(72)).apply { marginEnd = dp(12) })
+            addView(faceName, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+            visibility = View.GONE
+        }
+        // Se pliega como el resto: con «▸ Quién es» el recuadro no sale aunque haya a quien enseñar.
+        val faceHeader = foldHeader("Quién es", open = true) { faceOpen = it; if (!it) faceCard.visibility = View.GONE }
+        val faceColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.END
+            addView(faceCard, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        }
         // Las casillas muestran el estado real (render); el clic solo lo pide.
         simulatorBox = toggle("Modo simulador (motores parados)").apply { setOnClickListener { setSimulator(isChecked) } }
         autoBox = toggle("Despegar al ver a una persona").apply {
@@ -863,9 +1000,9 @@ class MainActivity : Activity() {
             }
         }
         checkRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            addView(simulatorBox, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = gap })
-            addView(autoBox, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+            orientation = LinearLayout.VERTICAL
+            addView(simulatorBox, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = gap })
+            addView(autoBox, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
         // Tecla principal (sólida) y secundarias (cristal ahumado con borde).
         takeoffButton = key("DESPEGAR", BLUE, primary = true) { controller.requestTakeoff() }
@@ -873,20 +1010,20 @@ class MainActivity : Activity() {
         closeButton = key("CERRAR", SMOKE, primary = false) { closeApp() }
         upButton = key("▲ Subir", SMOKE, primary = false) { changeAltitude(ALTITUDE_STEP_M) }
         downButton = key("▼ Bajar", SMOKE, primary = false) { changeAltitude(-ALTITUDE_STEP_M) }
+        camerasButton = key("Cámaras de vigilancia", SMOKE, primary = false) {
+            camerasPanel.show(!camerasPanel.isOpen)
+            camerasButton.text = if (camerasPanel.isOpen) "Vídeo del dron" else "Cámaras de vigilancia"
+            openMenu(false)
+        }
         // ATERRIZAR no se pliega nunca: tiene que estar a mano en vuelo.
-        val buttonsHeader = foldHeader("Botones", open = true) { buttonsOpen = it }
         // La tecla principal va siempre abajo a la derecha, bajo el pulgar: DESPEGAR en tierra, ATERRIZAR en el aire.
         val buttons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(buttonsHeader, LinearLayout.LayoutParams(WRAP_CONTENT, dp(56)).apply { marginEnd = gap })
-            for (b in listOf(closeButton, downButton, upButton)) {
-                addView(b, LinearLayout.LayoutParams(dp(140), dp(56)).apply { marginStart = gap })
-            }
             addView(View(context), LinearLayout.LayoutParams(0, 0, 1f))
             for (b in listOf(takeoffButton, landButton)) addView(b, LinearLayout.LayoutParams(dp(220), dp(64)))
         }
-        return LinearLayout(this).apply {
+        val screen = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad) // Android < 15 no siempre llama al listener de abajo
             // Desde Android 15 la app ocupa toda la pantalla: sin esto las barras tapan los botones.
@@ -897,16 +1034,18 @@ class MainActivity : Activity() {
             }
             addView(FrameLayout(context).apply {
                 addView(topBar, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-                addView(batteries, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL))
             }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             // La pestaña de los datos y los avisos comparten fila: los datos ganan altura para verse enteros.
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                addView(statusHeader, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
                 addView(FrameLayout(context).apply {
                     addView(warningText, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
                 }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = gap })
+                addView(faceColumn, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+                    marginStart = gap
+                    gravity = Gravity.TOP
+                })
             }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = gap })
             // Los datos ocupan solo el hueco (que deja ver el vídeo) y se desplazan si no caben: nunca
             // empujan los botones fuera de la pantalla (con todo abierto, ATERRIZAR quedaba cortado).
@@ -914,8 +1053,75 @@ class MainActivity : Activity() {
                 topMargin = gap
                 bottomMargin = gap
             })
-            addView(checkRow, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { bottomMargin = gap })
             addView(buttons, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }
+        // Menú por secciones: qué se ve, qué sale encima del vídeo, el vuelo y la app. Lo que no aplica en ese
+        // momento se oculta solo (render): Subir/Bajar solo en el aire; las casillas y CERRAR solo en tierra.
+        fun section(title: String) = TextView(this).apply {
+            text = title.uppercase()
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            typeface = DISPLAY
+            letterSpacing = 0.08f
+            setTextColor(DIM)
+        }
+        fun item(v: View, h: Int = WRAP_CONTENT) = LinearLayout.LayoutParams(MATCH_PARENT, h).apply { bottomMargin = gap }
+        fun title(v: TextView) = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = gap * 2; bottomMargin = gap }
+        val menuItems = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, pad)
+            // Cabecera: marca de la app a la izquierda y baterías a la derecha (si bajan, el aviso sale en pantalla).
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(ImageView(context).apply {
+                    setImageResource(R.drawable.ic_hugin_mark)
+                    background = shape(Color.rgb(17, 20, 24), EDGE, KEY)
+                }, LinearLayout.LayoutParams(dp(56), dp(56)).apply { marginEnd = dp(12) })
+                addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(TextView(context).apply {
+                        text = "ZENTINEL"
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+                        typeface = DISPLAY
+                        letterSpacing = 0.06f
+                        setTextColor(Color.WHITE)
+                    })
+                    addView(section("Drone · control de vuelo"))
+                }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                addView(batteries, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = gap })
+            section("Vista").let { addView(it, title(it)) }
+            addView(camerasButton, item(camerasButton, dp(52)))
+            section("Sobre el vídeo").let { addView(it, title(it)) }
+            for (h in listOf(summaryHeader, statusHeader, faceHeader)) addView(h, item(h))
+            section("Vuelo").let { addView(it, title(it)) }
+            addView(upButton, item(upButton, dp(52)))
+            addView(downButton, item(downButton, dp(52)))
+            addView(checkRow, item(checkRow))
+            // Enrolado en Munin (cámaras del PC): nada sale ni entra hasta que el piloto lo pide y Munin lo acepta.
+            section("Zentinel Cámara").let { addView(it, title(it)) }
+            linkStatus = TextView(context).apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f); typeface = DISPLAY }
+            addView(linkStatus, item(linkStatus))
+            linkButton = key("Enrolar", SMOKE, primary = false) {
+                if (link.wanted || link.enrolled) link.unenroll() else link.enroll()
+            }
+            addView(linkButton, item(linkButton, dp(52)))
+            section("Aplicación").let { addView(it, title(it)) }
+            addView(closeButton, item(closeButton, dp(52)))
+        }
+        // marco fijo (fondo opaco y escuadras) con el contenido desplazable dentro: las escuadras no se van con el scroll
+        drawer = FrameLayout(this).apply {
+            addView(ScrollView(context).apply { addView(menuItems) })
+            background = shape(Color.rgb(17, 20, 24), EDGE, KEY) // Panel #111418
+            foreground = Brackets(ACCENT, dp(14).toFloat(), dp(2).toFloat())
+            visibility = View.GONE
+        }
+        return FrameLayout(this).apply {
+            addView(screen, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            // Bajo «☰ Menú» (se cierra con el mismo botón); DESPEGAR/ATERRIZAR quedan siempre a la vista.
+            addView(drawer, FrameLayout.LayoutParams(dp(340), MATCH_PARENT, Gravity.START).apply {
+                setMargins(pad, dp(92), 0, 0)
+            })
         }
     }
 
@@ -926,8 +1132,8 @@ class MainActivity : Activity() {
 
     /** Pestaña en píldora que pliega o despliega algo; la flecha dice si está a la vista. */
     private fun foldHeader(label: String, open: Boolean, onChange: (Boolean) -> Unit) = TextView(this).apply {
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-        typeface = CONDENSED_BOLD
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        typeface = DISPLAY
         setTextColor(Color.WHITE)
         background = states(
             pressed = shape(ColorUtils.blendARGB(SMOKE, Color.WHITE, 0.2f), Color.WHITE, PILL),
@@ -951,16 +1157,16 @@ class MainActivity : Activity() {
     /** Interruptor en píldora: activo, borde y marca en ámbar (además de la marca de la casilla). */
     private fun toggle(label: String) = CheckBox(this).apply {
         text = label
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-        typeface = CONDENSED_BOLD
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        typeface = DISPLAY
         setTextColor(enabledColors(Color.WHITE))
         buttonTintList = ColorStateList(
             arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf(android.R.attr.state_checked), intArrayOf()),
-            intArrayOf(DIM, AMBER, Color.WHITE),
+            intArrayOf(DIM, ACCENT, Color.WHITE),
         )
         background = StateListDrawable().apply {
             addState(intArrayOf(-android.R.attr.state_enabled), shape(SMOKE, DIM, PILL, dashed = true))
-            addState(intArrayOf(android.R.attr.state_checked), shape(AMBER_SMOKE, AMBER, PILL))
+            addState(intArrayOf(android.R.attr.state_checked), shape(ACCENT_SMOKE, ACCENT, PILL))
             addState(intArrayOf(), shape(SMOKE, EDGE, PILL))
         }
         minHeight = dp(48)
@@ -973,15 +1179,16 @@ class MainActivity : Activity() {
      */
     private fun key(label: String, fill: Int, primary: Boolean, onClick: () -> Unit) = Button(this).apply {
         text = label
-        isAllCaps = false
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, if (primary) 22f else 18f)
-        typeface = CONDENSED_BOLD
+        isAllCaps = true
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, if (primary) 18f else 12f)
+        typeface = DISPLAY
         letterSpacing = 0.04f
-        setTextColor(enabledColors(Color.WHITE))
+        // Sobre el cian el texto va oscuro (blanco no llega a 3:1); sobre grafito y rojo, blanco.
+        setTextColor(enabledColors(if (fill == ACCENT) INK else Color.WHITE))
         background = StateListDrawable().apply {
             addState(intArrayOf(-android.R.attr.state_enabled), shape(SMOKE, DIM, KEY, dashed = true))
-            addState(intArrayOf(android.R.attr.state_pressed), shape(ColorUtils.blendARGB(fill, Color.BLACK, 0.35f), Color.WHITE, KEY))
-            addState(intArrayOf(), shape(fill, if (primary) Color.argb(110, 255, 255, 255) else EDGE, KEY))
+            addState(intArrayOf(android.R.attr.state_pressed), shape(ColorUtils.blendARGB(fill, Color.BLACK, 0.25f), ACCENT, KEY))
+            addState(intArrayOf(), shape(fill, if (primary) null else EDGE, KEY))
         }
         stateListAnimator = null // sin sombra: sobre el vídeo solo ensucia
         setPadding(dp(12), 0, dp(12), 0)
@@ -1001,7 +1208,7 @@ class MainActivity : Activity() {
         setColor(fill)
         cornerRadius = dp(radiusDp).toFloat()
         if (stroke != null) {
-            if (dashed) setStroke(dp(2), stroke, dp(8).toFloat(), dp(6).toFloat()) else setStroke(dp(2), stroke)
+            if (dashed) setStroke(dp(1), stroke, dp(6).toFloat(), dp(4).toFloat()) else setStroke(dp(1), stroke)
         }
     }
 
@@ -1018,16 +1225,20 @@ class MainActivity : Activity() {
         const val REFUSAL_SHOW_MS = 10_000L
         const val ALTITUDE_STEP_M = 0.1
         val PANEL = Color.argb(150, 0, 0, 0) // fondo para que el texto se lea sobre el vídeo
-        val RED = Color.argb(235, 200, 20, 20)
-        val AMBER = Color.rgb(242, 169, 0)
-        val BLUE = Color.argb(235, 0, 90, 160)
-        val SMOKE = Color.argb(200, 22, 26, 32) // cristal ahumado: deja intuir el vídeo y el texto se lee al sol
-        val AMBER_SMOKE = Color.argb(220, 72, 52, 0)
-        val EDGE = Color.argb(150, 255, 255, 255)
-        val DIM = Color.argb(140, 255, 255, 255)
-        val SOFT_RED = Color.rgb(255, 125, 115) // rojo legible sobre el fondo ahumado, para un aviso que no grita
-        const val KEY = 14 // radio de las teclas (acciones), dp
-        const val PILL = 28 // radio de pestañas e interruptores (estados), dp
+        // Paleta «sala de control», la misma que GestorCamaras (ver GestorCamaras/ESTILO.md): grafito, un solo
+        // acento cian y los colores de estado. El color significa algo: cian interfaz, ámbar atención, rojo alarma.
+        val RED = Color.rgb(200, 36, 44)          // #C8242C alarma rellena, texto blanco
+        val AMBER = Color.rgb(245, 166, 35)       // #F5A623 atención
+        val ACCENT = Color.rgb(34, 184, 207)      // #22B8CF acento: tecla principal (texto INK), selección
+        val BLUE = ACCENT                         // DESPEGAR
+        val INK = Color.rgb(11, 13, 16)           // #0B0D10 texto sobre el acento
+        val SMOKE = Color.argb(215, 17, 20, 24)   // grafito translúcido: deja intuir el vídeo y el texto se lee al sol
+        val ACCENT_SMOKE = Color.argb(230, 12, 38, 44) // #0C262C interruptor activo
+        val EDGE = Color.rgb(58, 67, 78)          // #3A434E línea fina
+        val DIM = Color.rgb(138, 148, 160)        // #8A94A0 texto secundario
+        val SOFT_RED = Color.rgb(255, 110, 110)   // #FF6E6E alarma como texto sobre oscuro
+        const val KEY = 4 // radio de teclas y tarjetas, dp: nada de píldoras
+        const val PILL = 4
         val CONDENSED_BOLD: Typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
     }
 }

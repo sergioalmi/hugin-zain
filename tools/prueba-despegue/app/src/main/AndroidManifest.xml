@@ -9,7 +9,10 @@
 
     <application
         android:name=".PruebaApp"
-        android:label="Prueba despegue"
+        android:label="Zentinel Drone"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:theme="@android:style/Theme.Material.NoActionBar">
 
         <meta-data android:name="com.dji.sdk.API_KEY" android:value="${djiAppKey}" />

@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Zentinel · 20 tipografías</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;700&family=Saira+Condensed:wght@500;700&family=Barlow+Condensed:wght@500;700&family=Chakra+Petch:wght@500;700&family=Oxanium:wght@500;700&family=Exo+2:wght@500;700&family=Titillium+Web:wght@600;700&family=Michroma&family=Orbitron:wght@500;700&family=Electrolize&family=Teko:wght@500;600&family=Big+Shoulders+Display:wght@600;800&family=Space+Grotesk:wght@500;700&family=IBM+Plex+Sans+Condensed:wght@500;700&family=Archivo+Narrow:wght@500;700&family=Bai+Jamjuree:wght@500;700&family=Kanit:wght@500;600&family=Jura:wght@500;700&family=Sora:wght@500;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#0B0D10; --panel:#111418; --card:#15191E; --edge:#3A434E; --border:#262C34; --text:#E6EAEE; --dim:#8A94A0; --accent:#22B8CF; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family: "Segoe UI", sans-serif; }
+  header { padding:28px 36px 8px; }
+  header h1 { margin:0; font: 600 15px "Segoe UI"; letter-spacing:.3em; color:var(--dim); text-transform:uppercase; }
+  header p { margin:6px 0 0; color:var(--dim); font-size:14px; }
+  main { display:grid; grid-template-columns: repeat(4, 1fr); gap:14px; padding:20px 36px 40px; }
+  .f { background:var(--card); border:1px solid var(--border); border-radius:4px; padding:16px 18px 18px; position:relative; }
+  .f::before, .f::after { content:""; position:absolute; width:12px; height:12px; border-color:var(--accent); border-style:solid; }
+  .f::before { top:-1px; left:-1px; border-width:2px 0 0 2px; }
+  .f::after { bottom:-1px; right:-1px; border-width:0 2px 2px 0; }
+  .n { font: 700 13px "Segoe UI"; color:var(--accent); letter-spacing:.1em; }
+  .name { font: 12px "Segoe UI"; color:var(--dim); margin-left:8px; }
+  .brand { font-size:38px; line-height:1.1; margin:10px 0 2px; letter-spacing:.08em; font-weight:700; }
+  .sub { font-size:15px; letter-spacing:.3em; color:var(--dim); text-transform:uppercase; }
+  .row { display:flex; gap:8px; margin-top:14px; align-items:center; }
+  .key { border:1px solid var(--accent); background:var(--accent); color:var(--bg); padding:7px 14px; border-radius:4px; font-size:18px; letter-spacing:.12em; font-weight:700; }
+  .key2 { border:1px solid var(--edge); padding:7px 12px; border-radius:4px; font-size:16px; letter-spacing:.1em; }
+  .data { margin-top:12px; font-size:19px; color:var(--text); }
+  .data b { color:#67D8E8; font-weight:700; }
+  .digits { margin-top:4px; font-size:16px; color:var(--dim); letter-spacing:.05em; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Zentinel · tipografías candidatas</h1>
+  <p>Mismo texto en las 20. Decid el número. Todas son libres (Google Fonts) y se pueden meter en las dos apps.</p>
+</header>
+<main id="grid"></main>
+<script>
+const fonts = [
+  ["Rajdhani", 700], ["Saira Condensed", 700], ["Barlow Condensed", 700], ["Chakra Petch", 700],
+  ["Oxanium", 700], ["Exo 2", 700], ["Titillium Web", 700], ["Michroma", 400],
+  ["Orbitron", 700], ["Electrolize", 400], ["Teko", 600], ["Big Shoulders Display", 800],
+  ["Space Grotesk", 700], ["IBM Plex Sans Condensed", 700], ["Archivo Narrow", 700], ["Bai Jamjuree", 700],
+  ["Kanit", 600], ["Jura", 700], ["Sora", 700], ["Share Tech Mono", 400],
+];
+const grid = document.getElementById("grid");
+fonts.forEach(([f, w], i) => {
+  const d = document.createElement("div");
+  d.className = "f";
+  d.style.fontFamily = `"${f}", sans-serif`;
+  d.innerHTML = `
+    <div><span class="n">${String(i + 1).padStart(2, "0")}</span><span class="name">${f}</span></div>
+    <div class="brand" style="font-weight:${w}">ZENTINEL</div>
+    <div class="sub">Drone · Cámara</div>
+    <div class="row"><span class="key" style="font-weight:${w}">DESPEGAR</span><span class="key2">CÁMARAS</span></div>
+    <div class="data">Dron <b>85 %</b> · <b>1.2 m</b> · En tierra</div>
+    <div class="digits">Persona 98% · 0123456789 · ¿Quién es? Joaquín</div>`;
+  grid.appendChild(d);
+});
+</script>
+</body>
+</html>

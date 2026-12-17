@@ -1,10 +1,15 @@
 # Prueba de despegue: seguir a una persona a 1 m, girando y avanzando, a ~1,3 m de altura (Mini 3 Pro + DJI RC Pro)
 
+La app se llama **Zentinel Drone** (paquete `es.certodia.dronebridge`, el de la App Key; el código
+sigue en `com.huginzain.pruebadespegue`). Su pareja en el PC es **Zentinel Cámara**
+(`GestorCamaras.exe`): ver «Zentinel Cámara: enrolado, vídeo al PC, caras y cámaras» más abajo.
+
 App Android mínima para probar el MSDK V5 5.18.0. De fondo muestra **lo que ve la cámara del
 dron** y busca personas en esa imagen (MediaPipe, modelo EfficientDet-Lite0, en el propio mando y
 sin internet; las imágenes no se guardan). La línea `Persona: SÍ (87 %) · desvío +0,32` /
 `Persona: no` funciona también en tierra; el desvío va de -1 (borde izquierdo) a +1 (derecho).
-En tierra se ven DESPEGAR, CERRAR y las casillas; en el aire, ATERRIZAR, ▲ Subir y ▼ Bajar:
+DESPEGAR o ATERRIZAR están siempre en pantalla; CERRAR, ▲ Subir, ▼ Bajar y las casillas, en el
+menú lateral (☰ Menú):
 
 - **DESPEGAR**: despegue automático. El del Mini 3 Pro sube solo hasta ~1,6 m y no deja que la app
   tome el control ni lo pare mientras dura (`CONTROL_AUTH_TAKING_OFF` el 19/11/2026;
@@ -46,7 +51,8 @@ En tierra se ven DESPEGAR, CERRAR y las casillas; en el aire, ATERRIZAR, ▲ Sub
 **Despegue automático** (ADR-005): con el dron en tierra, marca **«Despegar al ver a una persona»** y
 ponte delante. **La cámara sube sola a buscarte la cabeza** (entre 0° y +45°; ADR-008), así que
 basta con estar a ≥ 1,5 m. Si te ve **2 s
-seguidos** cumpliendo todo, sale en grande «Despegando en 3… 2… 1» y despega como con DESPEGAR.
+seguidos** cumpliendo todo, sale en el centro la cuenta atrás «3, 2, 1» (círculo con aro cian; cada
+número entra con una animación y el 1 sale en cian) y despega como con DESPEGAR.
 Si algo falla durante la cuenta atrás, se cancela y vuelve a contar desde cero; la franja ámbar
 dice qué falta («aléjate: no se te ve la cabeza», «no ve a nadie»…). Hace falta:
 puntuación ≥ 50 %, el recuadro sin tocar el borde de arriba, ancho ≤ 0,29 de la imagen (≈ 1,5 m),
@@ -55,25 +61,36 @@ el sensor delantero a ≥ 1,5 m si te ve centrada y sin aviso de calor. **No mir
 por marca: la casilla se desmarca al despegar (y con DESPEGAR). **En un vuelo que empezó solo, si
 pasa 15 s sin ver a nadie, aterriza.** Al abrir la app la casilla siempre está desmarcada.
 
-Pantalla: **arriba**, la pestaña **«▾ Resumen»** (desplegada al abrir; si en vuelo los datos no caben
-en una fila, se desplazan con el dedo) con el estado en palabras («En tierra», «Despegando», «Siguiendo», «Buscando
-persona», «Aterrizando»; «Estado (simulador)» con el simulador), la altura → objetivo, la distancia a la persona («≈» si
-sale del recuadro), tiempo de vuelo y espacio libre detrás. En la esquina de arriba a la derecha,
-en pequeño y sin plegarse, las dos baterías, una encima de otra: la del dron con su temperatura
-(«Dron 80 % · 32 °C»; por debajo del 30 % o con calor, en rojo suave y con «(baja)») y la del mando
-(«Mando 85 %»; por debajo del 20 %, igual). No salen en la franja de avisos, para no molestar. Debajo,
-la pestaña **«▸ Datos del dron»** (plegada al abrir; el texto técnico de antes, que se desplaza con el
-dedo si no cabe) y, a su lado, la **franja de avisos**: roja lo que pide actuar (enlace inestable,
-ATTI, calor y, durante 10 s, por qué DJI no deja despegar, p. ej. «batería del dron muy baja») y
-ámbar por qué no despega solo. Al conectar, la app activa en el dron el giro de la cámara hacia
-arriba (sin él no pasa de ~+10°); en «Datos del dron» sale «Cámara hacia arriba ampliada». **Abajo**, los botones según dónde está
-el dron: **en tierra**, DESPEGAR, CERRAR y las casillas, nunca ATERRIZAR; **en el aire**, ATERRIZAR,
-▲ Subir y ▼ Bajar, nunca DESPEGAR. Al tocar el suelo ya cuenta como en tierra, aunque los motores
-sigan girando unos segundos: el estado dice «Parando motores» y DESPEGAR sale apagado hasta que se
-paran. La tecla principal (DESPEGAR azul o ATERRIZAR roja) está siempre
-abajo a la derecha. Desactivada, una tecla o casilla se ve sin relleno, con borde discontinuo y el
-texto apagado; una casilla marcada, con borde y marca en ámbar. **«▾ Botones»** pliega los botones,
-salvo ATERRIZAR, que no se pliega nunca. Los avisos no se pliegan: salen aunque esté todo plegado.
+Pantalla: **arriba a la izquierda, ☰ Menú** y, a su lado, el resumen (si en vuelo los datos no
+caben en una fila, se desplazan con el dedo): el estado en palabras («En tierra», «Despegando»,
+«Siguiendo», «Buscando persona», «Aterrizando»; «Estado (simulador)» con el simulador), la altura →
+objetivo, la distancia a la persona («≈» si sale del recuadro), tiempo de vuelo y espacio libre
+detrás. Debajo, la **franja de avisos** (no se pliega nunca): roja lo que pide actuar (enlace
+inestable, ATTI, calor y, durante 10 s, por qué DJI no deja despegar, p. ej. «batería del dron muy
+baja») y ámbar lo que informa: por qué no despega solo y **batería baja** («Batería del dron baja»
+por debajo del 30 %, «del mando» por debajo del 20 %), porque las baterías viven en el menú. **Abajo
+a la derecha, la tecla principal, siempre a la vista:** DESPEGAR (en tierra) o ATERRIZAR (en el
+aire), nunca las dos. Al tocar el suelo ya cuenta como en tierra, aunque los motores sigan girando
+unos segundos: el estado dice «Parando motores» y DESPEGAR sale apagado hasta que se paran.
+
+**☰ Menú** abre un panel lateral (se cierra con el mismo botón). Arriba, el logo, «ZENTINEL» y las
+dos baterías: la del dron con su temperatura («Dron 80 % · 32 °C»; por debajo del 30 % o con
+calor, en rojo suave y con «(baja)») y la del mando («Mando 85 %»; por debajo del 20 %, igual).
+Secciones:
+
+| Sección | Qué hay |
+| --- | --- |
+| Vista | **Cámaras de vigilancia** / **Vídeo del dron**: cambia el fondo entre el vídeo del dron y el mosaico de las cámaras del PC |
+| Sobre el vídeo | Pestañas que pliegan lo que se ve encima del vídeo: **Resumen**, **Datos del dron** (texto técnico, plegado al abrir) y **Quién es** |
+| Vuelo | ▲ Subir y ▼ Bajar (en el aire); casillas Modo simulador y Despegar al ver a una persona (en tierra) |
+| Zentinel Cámara | Estado del enrolado y **Enrolar** / **Desenrolar** |
+| Aplicación | CERRAR (solo en tierra) |
+
+Al conectar, la app activa en el dron el giro de la cámara hacia arriba (sin él no pasa de
+~+10°); en «Datos del dron» sale «Cámara hacia arriba ampliada». Desactivada, una tecla o casilla
+se ve sin relleno, con borde discontinuo y el texto apagado; una casilla marcada, con borde y marca
+en ámbar. Colores y tipografía siguen `GestorCamaras\ESTILO.md` (grafito y un solo acento cian
+`#22B8CF`); el logo es `res/drawable/ic_hugin_mark.xml`, con icono adaptativo.
 
 Sobre el vídeo, cada persona detectada lleva un recuadro: **rojo «Siguiendo»** la persona a la que va
 el dron (solo en `HOLDING`) y **verde «Persona»** las que ve sin ir a por ellas. Sin recuadro, no ve
@@ -105,6 +122,34 @@ dron`), el dron no verá a nadie: se queda quieto sin girar hasta que pulses ATE
 
 Si el piloto recupera el control con el mando (botón de pausa), la app deja de enviar órdenes. El
 botón ATERRIZAR sigue funcionando.
+
+### Zentinel Cámara: enrolado, vídeo al PC, caras y cámaras
+
+Solo por cable USB al PC con Zentinel Cámara abierto y, antes de nada, **enrolado** (ADR-009):
+☰ Menú → Zentinel Cámara → **Enrolar**; el mando pasa a «Pendiente» y, cuando en el PC lo aceptan
+(Dron → Drones enrolados…), a «Enrolado en Zentinel Cámara como «Mando XXXX»». Sin enrolar no sale
+ni entra nada. Detalle del lado del PC en `GestorCamaras\README.md`.
+
+- **Id del mando:** 8 caracteres de un UUID, creado la primera vez y guardado en el mando
+  (`SharedPreferences` «munin»); el nombre es «Mando» + sus 4 primeros. `MuninLink.kt` pide
+  `GET /enlace?id&nombre&bat&mando&alt&estado&conectado` al PC cada 2 s (por `adb reverse` al
+  `127.0.0.1:8095`), y con eso el PC muestra en la cabecera de la cámara del dron las baterías del
+  dron y del mando, la altura y el estado. **Desenrolar** avisa al PC y corta el vídeo.
+- **Vídeo al PC** (`VideoServer.kt`): MJPEG (~12 fps, JPEG 70) en `127.0.0.1:8096` del mando; el PC
+  llega con `adb forward`. Solo a un mando enrolado (si no, 403); `/id` responde siempre con el id,
+  para que el PC sepa qué mando hay en cada cable. Sin nadie mirando no comprime nada.
+- **Quién es** (`FaceFeed.kt`, ☰ Menú → Sobre el vídeo): nombre, distancia y foto de la última cara
+  reconocida por el PC (`/dron/cara`, `/dron/cara.jpg`), en la cámara del dron o en las fijas;
+  manda la del dron.
+- **Cámaras de vigilancia** (`CamerasPanel.kt`, ☰ Menú → Vista): mosaico de las cámaras fijas del
+  PC (`/camaras`, `/camara/<n>.jpg` a 640 px). Doble toque amplía una a pantalla completa (pide
+  1280 px, `?grande`); otro doble toque vuelve al mosaico. Solo pide imágenes mientras se ve.
+- **Red:** `res/xml/network_security_config.xml` solo permite HTTP sin cifrar hacia `127.0.0.1`.
+
+Limitaciones conocidas: hace falta el cable USB (no hay Wi-Fi); el vídeo del dron no se graba en el
+PC; en la calibración del plano de la sala el dron sale como si fuera una cámara fija. Probado el
+17/12/2026 solo con el dron apagado: el enrolado llega a «Pendiente» y la solicitud sale en el PC.
+Falta probar aceptar, el vídeo real y las caras.
 
 ## 1. Una sola vez en cada PC
 

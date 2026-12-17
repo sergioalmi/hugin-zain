@@ -181,6 +181,29 @@ antigua. Una decisión que se apoya en datos los incluye en «Medido».
   - Sin probar en vuelo: la ganancia del giro y la altura con la persona se ajustan con la traza
     (`cara=`, `vel_ang=`, `ganancia=`).
 
+## ADR-009 · Enrolado explícito de mandos en Zentinel Cámara
+- Fecha: 2026-12-17 · Estado: aceptada (implementada el 17/12/2026).
+- Contexto: Zentinel Cámara (PC, `GestorCamaras.exe`) ya recibe el vídeo del dron, y el mando
+  recibe del PC las caras reconocidas y las cámaras de vigilancia. Son imágenes y nombres de
+  personas: no deben circular solo por enchufar un cable, y al mismo PC puede haber más de un mando
+  conectado.
+- Decisión:
+  - **Nada pasa entre un mando y el PC hasta que los dos lo quieren:** el piloto lo pide en Zentinel
+    Drone (☰ Menú → Zentinel Cámara → Enrolar) y quien maneja el PC lo acepta (Dron → Drones
+    enrolados…). Sin enrolar, el mando no da vídeo (403 en su 8096) y el PC no da caras ni cámaras
+    (403 en `/camaras`, `/camara/<n>.jpg` y `/dron/cara*`).
+  - Cada mando tiene su id (8 caracteres de un UUID, guardado en el mando). El PC guarda los
+    aceptados en `drones.txt` y da a cada uno un puerto de vídeo (8096, 8097…) y su cámara «Dron …».
+    Admite varios mandos a la vez.
+  - Solo por USB/adb: el PC abre el camino (`adb reverse`/`forward`) cada 5 s; nada escucha fuera
+    de `127.0.0.1`.
+  - Rechazar y quitar se hacen en el PC; desenrolar, también desde el mando.
+- Medido: 17/12/2026, con el dron apagado: el mando llega a «Pendiente» y la solicitud sale en el
+  PC. Aceptar y ver vídeo real, sin probar.
+- Consecuencias: un paso más la primera vez con cada mando. Sin adb en el PC no se puede enrolar.
+  El enlace no lleva cifrado ni autenticación: se confía en que USB y `127.0.0.1` son locales; el
+  id distingue mandos, no es un secreto.
+
 ## Dudas abiertas
 
 | Pregunta | Estado a {{RELLENAR: fecha}} | Cómo se trabaja mientras tanto |
