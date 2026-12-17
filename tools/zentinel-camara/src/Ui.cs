@@ -67,9 +67,11 @@ static class Theme
     /// <summary>Texto en la tipografia de marca: mayusculas sin espaciado extra (Michroma ya es ancha).</summary>
     public static string DisplayText(string s) { return DisplayFamily != null ? s.ToUpperInvariant() : Caps(s); }
 
-    public static Font Ui(float size) { return new Font(UiFamily, size); }
-    public static Font Semi(float size) { return new Font(UiSemibold, size); }
-    public static Font Cond(float size) { return new Font(CondFamily, size); }
+    // Todo el texto en Michroma (pedido 17/12): es ancha, asi que se escala al 85 % para que quepa donde antes; solo tiene peso normal.
+    public static Font Brand(float size, GraphicsUnit unit = GraphicsUnit.Point) { return DisplayFamily != null ? new Font(DisplayFamily, size * 0.85f, FontStyle.Regular, unit) : new Font(UiFamily, size, unit); }
+    public static Font Ui(float size) { return Brand(size); }
+    public static Font Semi(float size) { return Brand(size); }
+    public static Font Cond(float size) { return Brand(size); }
     // cifras (fps, ms, metros, horas) en monoespaciada para que no bailen
     public static readonly string MonoFamily = Family("Cascadia Mono", "Consolas");
     public static Font Mono(float size) { return new Font(MonoFamily, size); }
@@ -102,7 +104,7 @@ static class Theme
         return new SizeF(sz.Width + 2 * pad + bar, sz.Height);
     }
     // fuente para las etiquetas sobre el video (en pixeles, escalada con k)
-    public static Font Overlay(float px) { return new Font(CondFamily, px, GraphicsUnit.Pixel); }
+    public static Font Overlay(float px) { return Brand(px, GraphicsUnit.Pixel); }
 
     public static Color Mix(Color a, Color b, float t)
     {
@@ -281,7 +283,7 @@ class DarkRenderer : ToolStripProfessionalRenderer
         {
             // cabecera de seccion: numero cian + rotulo pequeno en Michroma apagado
             var r = e.TextRectangle;
-            using (var fi = new Font(Theme.UiFamily, 7.5f, FontStyle.Bold))
+            using (var fi = Theme.Brand(7.5f))
             using (var fl = Theme.Display(6.5f))
             {
                 var flags = TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter;
@@ -361,10 +363,10 @@ class EventList : ListBox
         int tx = (int)r.X + 36;
         string time = it.Time.ToString("HH:mm:ss");
         var tsz = TextRenderer.MeasureText(g, time, fTime);
-        TextRenderer.DrawText(g, it.Cam, fName, new Rectangle(tx, (int)r.Y + 9, (int)r.Right - tx - tsz.Width - 8, 20), Theme.Text,
+        TextRenderer.DrawText(g, it.Cam, fName, new Rectangle(tx, (int)r.Y + 8, (int)r.Right - tx - tsz.Width - 8, fName.Height + 4), Theme.Text,
             TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
         TextRenderer.DrawText(g, time, fTime, new Point((int)r.Right - tsz.Width - 6, (int)r.Y + 10), Theme.Dim, TextFormatFlags.NoPadding);
-        TextRenderer.DrawText(g, it.Text, fText, new Rectangle(tx, (int)r.Y + 31, (int)r.Right - tx - 8, 18), Theme.Dim,
+        TextRenderer.DrawText(g, it.Text, fText, new Rectangle(tx, (int)r.Y + 31, (int)r.Right - tx - 8, fText.Height + 4), Theme.Dim,
             TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
     }
 
@@ -426,10 +428,10 @@ class FaceList : ListBox
 
         int tx = (int)ph.Right + 10;
         int tw = (int)r.Right - tx - 8;
-        TextRenderer.DrawText(g, id.Label, fName, new Rectangle(tx, (int)r.Y + 9, tw, 20), id.Known ? Theme.Text : Theme.Amber,
+        TextRenderer.DrawText(g, id.Label, fName, new Rectangle(tx, (int)r.Y + 7, tw, fName.Height + 4), id.Known ? Theme.Text : Theme.Amber,
             TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
         string l2 = id.Count > 0 ? id.LastCam + " · " + Ago(id.LastSeen) : "Sin ver en esta sesión";
-        TextRenderer.DrawText(g, l2, fText, new Rectangle(tx, (int)r.Y + 31, tw, 16), Theme.Dim, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+        TextRenderer.DrawText(g, l2, fText, new Rectangle(tx, (int)r.Y + 29, tw, fText.Height + 4), Theme.Dim, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
         string alt = double.IsNaN(id.Height) ? "" : id.Height.ToString("0.00") + " m";
         string l3 = id.Known ? (id.Count > 0 ? "Visto " + id.Count + (id.Count == 1 ? " vez" : " veces") : "") : "Clic para ponerle nombre";
         if (alt != "")
@@ -439,7 +441,7 @@ class FaceList : ListBox
             TextRenderer.DrawText(g, alt, fNum, new Point((int)r.Right - asz.Width - 10, (int)r.Y + 10), Theme.AccentHi, TextFormatFlags.NoPadding);
             tw -= asz.Width + 8;
         }
-        TextRenderer.DrawText(g, l3, fText, new Rectangle(tx, (int)r.Y + 48, tw, 16), id.Known ? Theme.Dim : Color.FromArgb(180, Theme.Amber),
+        TextRenderer.DrawText(g, l3, fText, new Rectangle(tx, (int)r.Y + 47, tw, fText.Height + 4), id.Known ? Theme.Dim : Color.FromArgb(180, Theme.Amber),
             TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
     }
 }
@@ -681,9 +683,9 @@ static class Hud
         g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
         float h = 19 * k, pad = 6 * k, gap = 6 * k, barW = bar.IsEmpty ? 0 : 2 * k;
         using (var sf = new StringFormat(StringFormat.GenericTypographic))
-        using (var fi = new Font(Theme.UiFamily, 11.5f * k, FontStyle.Bold, GraphicsUnit.Pixel))
+        using (var fi = Theme.Brand(11.5f * k, GraphicsUnit.Pixel))
         using (var fl = Display(9.5f * k))
-        using (var fv = valueMono ? new Font(Theme.MonoFamily, 11.5f * k, GraphicsUnit.Pixel) : new Font(Theme.UiSemibold, 12 * k, GraphicsUnit.Pixel))
+        using (var fv = valueMono ? new Font(Theme.MonoFamily, 11.5f * k, GraphicsUnit.Pixel) : Theme.Brand(12 * k, GraphicsUnit.Pixel))
         {
             if (label != null) label = Theme.DisplayText(label);
             float wi = idx != null ? g.MeasureString(idx, fi, PointF.Empty, sf).Width : 0;

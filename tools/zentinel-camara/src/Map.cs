@@ -15,7 +15,7 @@ class MapView : Panel
     List<Dot> dots = new List<Dot>(), prev = new List<Dot>();
     const int HeaderH = 46;
     static readonly Font fSmall = Theme.Ui(8.5f), fDist = Theme.Mono(8f), fMsg = Theme.Ui(10f),
-        fIdx = new Font(Theme.UiFamily, 8f, FontStyle.Bold), fHead = Theme.Display(6.5f);
+        fIdx = Theme.Brand(8f), fHead = Theme.Display(6.5f);
     public event Action<MapView> DoubleClicked2;
 
     public MapView(Func<List<CamView>> views)

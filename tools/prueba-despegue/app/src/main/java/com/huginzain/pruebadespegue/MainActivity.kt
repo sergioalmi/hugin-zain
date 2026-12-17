@@ -21,6 +21,7 @@ import android.util.Log
 import android.util.TypedValue
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -177,6 +178,24 @@ class MainActivity : Activity() {
     private lateinit var warningText: TextView
     /** Tipografía de marca (Michroma, res/font): marca, títulos de sección, pestañas y teclas. */
     private val DISPLAY: Typeface by lazy { ResourcesCompat.getFont(this, R.font.michroma) ?: CONDENSED_BOLD }
+    /** Abre o cierra el menú lateral con el gesto: deslizar a la derecha en el tercio izquierdo lo abre; hacia la izquierda lo cierra. */
+    private var menuSwipe: (Boolean) -> Unit = {}
+    private var swipeX = -1f
+    private var swipeY = 0f
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { swipeX = ev.x; swipeY = ev.y }
+            MotionEvent.ACTION_MOVE -> if (swipeX >= 0) {
+                val dx = ev.x - swipeX
+                if (abs(dx) > dp(70) && abs(dx) > 2 * abs(ev.y - swipeY)) {
+                    // tercio izquierdo y no el borde: desde el borde mismo Android lo toma como «atrás» y cierra la app
+                    if (dx > 0 && swipeX < window.decorView.width / 3) menuSwipe(true) else if (dx < 0) menuSwipe(false)
+                    swipeX = -1f // un gesto, una acción
+                }
+            }
+        }
+        return super.dispatchTouchEvent(ev)
+    }
     private lateinit var countdownText: TextView
     private lateinit var countdownRing: View
     private lateinit var countdownBox: FrameLayout
@@ -940,6 +959,7 @@ class MainActivity : Activity() {
                 drawer.animate().translationX(hidden).setDuration(180).withEndAction { drawer.visibility = View.GONE }.start()
             }
         }
+        menuSwipe = { open -> if (open != (drawer.visibility == View.VISIBLE)) openMenu(open) }
         val menuButton = key("☰  Menú", SMOKE, primary = false) { openMenu(drawer.visibility != View.VISIBLE) }
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1081,10 +1101,11 @@ class MainActivity : Activity() {
                     orientation = LinearLayout.VERTICAL
                     addView(TextView(context).apply {
                         text = "ZENTINEL"
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
                         typeface = DISPLAY
-                        letterSpacing = 0.06f
+                        letterSpacing = 0.02f
                         setTextColor(Color.WHITE)
+                        maxLines = 1 // Michroma es ancha: la marca nunca parte línea
                     })
                     addView(section("Drone · control de vuelo"))
                 }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
@@ -1135,15 +1156,17 @@ class MainActivity : Activity() {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
         typeface = DISPLAY
         setTextColor(Color.WHITE)
-        background = states(
-            pressed = shape(ColorUtils.blendARGB(SMOKE, Color.WHITE, 0.2f), Color.WHITE, PILL),
-            normal = shape(SMOKE, EDGE, PILL),
-        )
         gravity = Gravity.CENTER_VERTICAL
         minHeight = dp(48) // objetivo táctil mínimo
         setPadding(dp(16), 0, dp(20), 0)
         var isOpen = open
         fun show() {
+            // activo = borde y texto cian sobre fondo teñido; inactivo = grafito: se ve en el menú qué está a la vista
+            background = states(
+                pressed = shape(ColorUtils.blendARGB(SMOKE, Color.WHITE, 0.2f), Color.WHITE, PILL),
+                normal = if (isOpen) shape(ColorUtils.blendARGB(SMOKE, ACCENT, 0.18f), ACCENT, PILL) else shape(SMOKE, EDGE, PILL),
+            )
+            setTextColor(if (isOpen) ACCENT_HI else DIM)
             text = "${if (isOpen) "▾" else "▸"}  $label"
             onChange(isOpen)
         }
@@ -1236,6 +1259,7 @@ class MainActivity : Activity() {
         val ACCENT_SMOKE = Color.argb(230, 12, 38, 44) // #0C262C interruptor activo
         val EDGE = Color.rgb(58, 67, 78)          // #3A434E línea fina
         val DIM = Color.rgb(138, 148, 160)        // #8A94A0 texto secundario
+        val ACCENT_HI = Color.rgb(103, 216, 232) // #67D8E8 texto activo sobre grafito
         val SOFT_RED = Color.rgb(255, 110, 110)   // #FF6E6E alarma como texto sobre oscuro
         const val KEY = 4 // radio de teclas y tarjetas, dp: nada de píldoras
         const val PILL = 4

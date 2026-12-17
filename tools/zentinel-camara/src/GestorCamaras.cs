@@ -649,7 +649,7 @@ class CamView : Panel
         if (avail > 20)
         {
             var nsz = TextRenderer.MeasureText(g, Cam.Name, fName, Size.Empty, TextFormatFlags.NoPadding);
-            TextRenderer.DrawText(g, Cam.Name, fName, new Rectangle(nx, (int)cy - 11, Math.Min(nsz.Width + 2, avail), 22), Theme.Text,
+            TextRenderer.DrawText(g, Cam.Name, fName, new Rectangle(nx, (int)cy - fName.Height / 2 - 2, Math.Min(nsz.Width + 2, avail), fName.Height + 4), Theme.Text,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
             int ipx = nx + nsz.Width + 8;
             if (ipx + 40 < x)
