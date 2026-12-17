@@ -11,9 +11,10 @@ Todos los comandos se lanzan **desde la raíz del repositorio**.
 
 | # | Pieza | Qué hace | Dónde escucha |
 | --- | --- | --- | --- |
-| 1 | {{RELLENAR}} | {{RELLENAR}} | {{RELLENAR}} |
+| 1 | Zentinel Drone (`tools/prueba-despegue`, en el DJI RC Pro) | Vuela el Mini 3 Pro, detecta y sigue personas; da su vídeo al PC si está enrolado | Mando, `127.0.0.1:8096` |
+| 2 | Zentinel Cámara (`GestorCamaras.exe`, ver `GestorCamaras\README.md`) | Cámaras IP, IA, caras; muestra el vídeo y los datos del dron; da caras y cámaras al mando | PC, `127.0.0.1:8095` |
 
-Todas leen el mismo archivo `config/config.yaml`.
+Se unen solo por cable USB (adb). Ninguna de las dos lee aún `config/config.yaml`.
 
 ## 2. Una sola vez en cada PC
 
@@ -39,7 +40,12 @@ mensaje de «listo» que hay que esperar en cada una.}}
 
 | Acción | Qué pasa |
 | --- | --- |
-| {{RELLENAR}} | {{RELLENAR}} |
+| Conectar el mando al PC por USB (depuración USB activada) con las dos apps abiertas | En ≤ 5 s el PC pone `adb reverse tcp:8095` y pregunta al mando su id |
+| Mando: ☰ Menú → Zentinel Cámara → **Enrolar** | El mando pasa a «Pendiente» |
+| PC: Dron → **Drones enrolados…** → Aceptar | Se crea la cámara «Dron …» con el vídeo del dron y, en su cabecera, batería del dron y del mando, altura y estado. El mando pasa a «Enrolado» |
+| Mando: ☰ Menú → Vista → **Cámaras de vigilancia** | Mosaico de las cámaras fijas del PC; doble toque amplía a pantalla completa |
+| Mando: ☰ Menú → Sobre el vídeo → **Quién es** | Nombre, distancia y foto de la última cara reconocida por el PC (manda la del dron sobre las fijas) |
+| Mando: Desenrolar, o PC: Quitar | Se corta el vídeo y el mando deja de recibir caras y cámaras; el PC borra su cámara al quitarlo |
 
 ## 5. `config/config.yaml`: qué se puede cambiar
 
@@ -65,10 +71,14 @@ Tras cambiar algo, reinicia las piezas que leen esa sección (columna «Lo lee»
 
 | Para | Comando |
 | --- | --- |
-| {{RELLENAR}} | {{RELLENAR}} |
+| Probar el despegue del Mini 3 Pro: sigue a una persona a 1 m, girando, avanzando e inclinando la cámara; altura con ▲/▼ (0,5–1,4 m) y despegue automático al verte entera a ≥ 1,5 m (casilla «Despegar al ver a una persona») (DJI RC Pro) | Ver `tools/prueba-despegue/README.md`: instalación, App Key, compilar, instalar en el mando, pantalla y procedimiento (primero en simulador) |
+| Ver el vídeo del dron en el PC y las cámaras del PC en el mando | Sección 4 y `GestorCamaras\README.md` (enrolado) |
 
 ## 8. Si algo falla
 
 | Síntoma | Causa probable |
 | --- | --- |
-| {{RELLENAR}} | {{RELLENAR}} |
+| Mando: «Esperando a Zentinel Cámara» | El PC no tiene la app abierta, el cable no es de datos, falta la depuración USB o el PC no encuentra `adb` (`%LOCALAPPDATA%\hugin-zain-toolchain\sdk\platform-tools` o en el `PATH`) |
+| La solicitud no sale en «Drones enrolados…» | Caduca a los 10 s sin peticiones del mando: comprueba que sigue en «Pendiente» |
+| Cámara del dron: «Mando no enrolado» | El mando de ese puerto no está aceptado, o se quitó |
+| Cámara del dron sin imagen estando enrolado | Hasta 5 s tras aceptar (pasada de adb); dron apagado o sin vídeo en el mando |
