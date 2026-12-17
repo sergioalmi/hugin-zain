@@ -1,0 +1,13 @@
+# Datos locales de cada instalación: nunca a git (contraseñas cifradas, caras, grabaciones)
+camaras.txt
+ajustes.txt
+drones.txt
+Caras/
+Grabaciones/
+Eventos/
+Calibracion/
+Diagnostico/
+# Binarios y descargas
+*.exe
+ia/
+ffmpeg/
