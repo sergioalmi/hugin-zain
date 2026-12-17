@@ -44,4 +44,5 @@ Desktop.ini
 .gradle/
 local.properties
 *.apk
+*.tflite
 # {{RELLENAR: lo propio del stack (carpetas generadas por el motor o el framework)}}

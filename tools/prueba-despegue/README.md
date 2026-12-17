@@ -1,17 +1,83 @@
-# Prueba de despegue con límite de 1 m (Mini 3 Pro + DJI RC Pro)
+# Prueba de despegue: seguir a una persona a 1 m, girando y avanzando, a ~1,3 m de altura (Mini 3 Pro + DJI RC Pro)
 
-App Android mínima para probar el MSDK V5 5.18.0. Tiene tres botones:
+App Android mínima para probar el MSDK V5 5.18.0. De fondo muestra **lo que ve la cámara del
+dron** y busca personas en esa imagen (MediaPipe, modelo EfficientDet-Lite0, en el propio mando y
+sin internet; las imágenes no se guardan). La línea `Persona: SÍ (87 %) · desvío +0,32` /
+`Persona: no` funciona también en tierra; el desvío va de -1 (borde izquierdo) a +1 (derecho).
+En tierra se ven DESPEGAR, CERRAR y las casillas; en el aire, ATERRIZAR, ▲ Subir y ▼ Bajar:
 
-- **DESPEGAR**: despegue automático. El dron no debe pasar de **1 m**, y su despegue automático
-  sube solo hasta ~1,6 m sin dejar que la app tome el control (`CONTROL_AUTH_TAKING_OFF`). Por eso,
-  al llegar a 0,5 m la app pide el control y, como el dron lo rechaza, ordena aterrizar: el vuelo es
-  un salto de menos de 1 m, sin estacionario. **La app nunca ordena subir**; si lee más de 1 m,
-  aterriza.
+- **DESPEGAR**: despegue automático. El del Mini 3 Pro sube solo hasta ~1,6 m y no deja que la app
+  tome el control ni lo pare mientras dura (`CONTROL_AUTH_TAKING_OFF` el 19/11/2026;
+  `KeyStopTakeoff` rechazado en 5 de 6 intentos el 26/11/2026). Lo único que obedece es aterrizar.
+  Por eso, a **1,1 m** la app ordena aterrizar para cortar la subida y cancela ese aterrizaje en
+  cuanto empieza; después toma los joysticks virtuales y se queda quieta donde está, a **~1,3 m**
+  (algo más alto que una mesa). Medido en vuelo real el 26/11/2026 con el corte a 0,8 m: máximo
+  1,0 m, cancelación en 0,1 s y joysticks activos 0,3 s después.
+  **Mientras ve a una persona, el dron gira sobre sí mismo para tenerla centrada** (hasta 60 °/s;
+  no gira si está a menos de 3° del centro; **cuanto más deprisa te mueves de lado, más fuerte
+  corrige**: por encima de 10 °/s, hasta ×2,5, ADR-008) **y se mantiene a 1 m de ella**: si se aleja, se
+  acerca (a 0,5 m/s como mucho); si se acerca, retrocede (hasta 0,4 m/s). No se mueve entre 0,85 y
+  1,15 m. Con la persona centrada delante del morro (a menos de 12°), la distancia la mide el
+  sensor de obstáculos delantero; a un lado, se estima por el tamaño del recuadro (≈ 0,44 / ancho)
+  y se acerca más despacio (0,3 m/s), y nunca con algo a menos de 1 m delante. Necesita lectura
+  del sensor de hace menos de 0,5 s y, para retroceder, al menos 1 m libre detrás. No se acerca a
+  nada que esté a más de 5 m. **La cámara se inclina para buscarte la cara**: deja lo alto de tu
+  cabeza al 20 % de la imagen desde arriba (entre −45° y +20°; vuelve a horizontal 1 s después de
+  perderte), y con la cámara a más de 15° hacia abajo no se acerca (agachada, el sensor puede
+  pasarte por encima). **La altura sigue a tu cara** (ADR-008): se pone 0,2 m por debajo de lo alto
+  de tu cabeza, entre 0,5 y 1,4 m; si te agachas, baja, y si te levantas, sube. Solo la recalcula
+  con tu cabeza a la vista y la cámara quieta, y solo si cambia 10 cm o más. Nunca se mueve de lado. Si deja de ver a la persona, se
+  queda quieto. Una persona nueva necesita un 50 % de puntuación; a la que ya veía la sigue con un
+  30 %, para no perderla cuando se pone de lado. **Ya no aterriza al ver a alguien: aterriza con
+  ATERRIZAR.** **Si pierde el posicionamiento (modo ATTI) más de 0,5 s mientras sigue, aterriza**: sin él deriva
+  sin freno (10/12/2026: 2,5 m hacia atrás en 5 s tras retroceder a 0,6 m/s). Si el dron empieza a aterrizar por su cuenta (el piloto con el mando, batería
+  baja), la app lo acompaña hasta el suelo. **▲ Subir / ▼ Bajar** cambian la altura
+  objetivo de 10 en 10 cm entre **0,5 y 1,4 m**, y la dejan desplazada eso respecto a tu cara
+  mientras te sigue; va hasta ella a 0,2 m/s. Empieza donde lo deja el
+  corte (1,1–1,3 m). Si lee más de **1,5 m**, aterriza (ADR-005 y ADR-006).
+  Los sensores tardan ~50 s en dar datos tras encender el dron: hasta entonces gira pero no se
+  desplaza (`frente=null` en la traza).
 - **ATERRIZAR**: aterrizaje automático; la orden se repite cada 2 s hasta que el dron está en
   tierra. Confirma sola la parada a unos 0,5 m del suelo.
-- **CERRAR**: devuelve el control al mando (el dron se queda quieto donde está) y cierra la app
-  cuando el dron lo confirma; si está aterrizando, espera a que termine. Una segunda pulsación
-  cierra sin esperar.
+- **CERRAR**: cierra la app. **Solo sale con el dron en tierra**; en el aire, para el dron con
+  ATERRIZAR o con el botón de pausa del mando. (Si se cierra la app de otra forma durante el
+  despegue, el dron sigue subiendo solo: visto el 26/11/2026.)
+
+**Despegue automático** (ADR-005): con el dron en tierra, marca **«Despegar al ver a una persona»** y
+ponte delante. **La cámara sube sola a buscarte la cabeza** (entre 0° y +45°; ADR-008), así que
+basta con estar a ≥ 1,5 m. Si te ve **2 s
+seguidos** cumpliendo todo, sale en grande «Despegando en 3… 2… 1» y despega como con DESPEGAR.
+Si algo falla durante la cuenta atrás, se cancela y vuelve a contar desde cero; la franja ámbar
+dice qué falta («aléjate: no se te ve la cabeza», «no ve a nadie»…). Hace falta:
+puntuación ≥ 50 %, el recuadro sin tocar el borde de arriba, ancho ≤ 0,29 de la imagen (≈ 1,5 m),
+el sensor delantero a ≥ 1,5 m si te ve centrada y sin aviso de calor. **No mira la batería**
+(ADR-007): por debajo de ~10 % lo rechaza el propio dron. Un despegue
+por marca: la casilla se desmarca al despegar (y con DESPEGAR). **En un vuelo que empezó solo, si
+pasa 15 s sin ver a nadie, aterriza.** Al abrir la app la casilla siempre está desmarcada.
+
+Pantalla: **arriba**, la pestaña **«▾ Resumen»** (desplegada al abrir; si en vuelo los datos no caben
+en una fila, se desplazan con el dedo) con el estado en palabras («En tierra», «Despegando», «Siguiendo», «Buscando
+persona», «Aterrizando»; «Estado (simulador)» con el simulador), la altura → objetivo, la distancia a la persona («≈» si
+sale del recuadro), tiempo de vuelo y espacio libre detrás. En la esquina de arriba a la derecha,
+en pequeño y sin plegarse, las dos baterías, una encima de otra: la del dron con su temperatura
+(«Dron 80 % · 32 °C»; por debajo del 30 % o con calor, en rojo suave y con «(baja)») y la del mando
+(«Mando 85 %»; por debajo del 20 %, igual). No salen en la franja de avisos, para no molestar. Debajo,
+la pestaña **«▸ Datos del dron»** (plegada al abrir; el texto técnico de antes, que se desplaza con el
+dedo si no cabe) y, a su lado, la **franja de avisos**: roja lo que pide actuar (enlace inestable,
+ATTI, calor y, durante 10 s, por qué DJI no deja despegar, p. ej. «batería del dron muy baja») y
+ámbar por qué no despega solo. Al conectar, la app activa en el dron el giro de la cámara hacia
+arriba (sin él no pasa de ~+10°); en «Datos del dron» sale «Cámara hacia arriba ampliada». **Abajo**, los botones según dónde está
+el dron: **en tierra**, DESPEGAR, CERRAR y las casillas, nunca ATERRIZAR; **en el aire**, ATERRIZAR,
+▲ Subir y ▼ Bajar, nunca DESPEGAR. Al tocar el suelo ya cuenta como en tierra, aunque los motores
+sigan girando unos segundos: el estado dice «Parando motores» y DESPEGAR sale apagado hasta que se
+paran. La tecla principal (DESPEGAR azul o ATERRIZAR roja) está siempre
+abajo a la derecha. Desactivada, una tecla o casilla se ve sin relleno, con borde discontinuo y el
+texto apagado; una casilla marcada, con borde y marca en ámbar. **«▾ Botones»** pliega los botones,
+salvo ATERRIZAR, que no se pliega nunca. Los avisos no se pliegan: salen aunque esté todo plegado.
+
+Sobre el vídeo, cada persona detectada lleva un recuadro: **rojo «Siguiendo»** la persona a la que va
+el dron (solo en `HOLDING`) y **verde «Persona»** las que ve sin ir a por ellas. Sin recuadro, no ve
+a nadie.
 
 Al conectar con el dron, la app fija la acción de pérdida de señal en **estacionario** (`Sin señal:
 HOVER` en pantalla), para que no intente volver a casa, que hace subir al dron. **Ese ajuste se
@@ -28,18 +94,24 @@ Abortos automáticos (aterriza sola):
 
 | Caso | Límite |
 | --- | --- |
-| Altura | > 1 m |
+| Altura, en cualquier momento | > 1,5 m |
+| Vuelo que empezó solo, sin ver a nadie | 15 s |
 | Sin dato de altura | > 1 s |
 | Despegue sin terminar | > 15 s |
-| Fallo al activar los joysticks virtuales | — |
+| Fallo al activar los joysticks virtuales | 5 intentos (uno por segundo) |
+
+Si el detector no arranca (`Detector: NO DISPONIBLE`) o no llega vídeo (`Vídeo: sin imagen del
+dron`), el dron no verá a nadie: se queda quieto sin girar hasta que pulses ATERRIZAR.
 
 Si el piloto recupera el control con el mando (botón de pausa), la app deja de enviar órdenes. El
 botón ATERRIZAR sigue funcionando.
 
 ## 1. Una sola vez en cada PC
 
-1. Instala las herramientas (≈1,5 GB, en `%LOCALAPPDATA%\hugin-zain-toolchain`). En Git Bash,
-   desde la raíz del repositorio:
+1. Instala las herramientas (≈1,5 GB, en `%LOCALAPPDATA%\hugin-zain-toolchain`) y el modelo del
+   detector (4,6 MB, en `app/src/main/assets/`; sin él la compilación falla y te lo dice). Si ya lo
+   ejecutaste antes de tener detector, ejecútalo otra vez. En Git Bash, desde la raíz del
+   repositorio:
 
    ```bash
    bash scripts/instalar_android.sh
@@ -65,7 +137,7 @@ cd tools/prueba-despegue && ./gradlew :app:testDebugUnitTest :app:lintDebug :app
 ```
 
 Debe terminar con `BUILD SUCCESSFUL`. El APK queda en `app/build/outputs/apk/debug/app-debug.apk`
-(≈160 MB, por las librerías del MSDK).
+(≈166 MB, por las librerías del MSDK).
 
 ## 3. Instalar en el DJI RC Pro
 
@@ -87,18 +159,28 @@ registrar la App Key.
 **Primero, en el simulador:**
 
 1. Pon el dron sobre una superficie plana y enciende el dron y el mando.
-2. Abre la app. Espera a ver `MSDK: App Key registrada` y `Dron: conectado`.
+2. Abre la app. Espera a ver `MSDK: App Key registrada`, `Dron: conectado` y la imagen de la
+   cámara de fondo. Ponte delante del dron: debe salir `Persona: SÍ`; al apartarte, `Persona: no`.
+   Para la prueba, empieza **fuera del encuadre**.
 3. Marca **Modo simulador** y espera a ver `Simulador: SÍ` y la casilla marcada (la casilla solo
    se marca cuando el dron confirma el simulador; si no se marca, vuelve a pulsarla). Los motores no arrancan en el simulador.
-4. Comprueba que pone `Sin señal: HOVER`. Pulsa **DESPEGAR**. La fase debe pasar por
-   `TAKING_OFF → HOLDING → LANDING → ON_GROUND` sin tocar nada, con «No se pudieron activar los
-   joysticks: CONTROL_AUTH_TAKING_OFF» y sin pasar de 1,00 m (el 19/11/2026, con el corte a 0,8 m,
-   el máximo fue 1,1 m). Tras un vuelo simulado hay que apagar y encender el dron: el siguiente
-   despegue falla con `StartTakeoff:-7`.
-5. Pulsa **ATERRIZAR**. La fase pasa a `LANDING` y después a `ON_GROUND`.
+4. Comprueba que pone `Sin señal: HOVER`. Pulsa **DESPEGAR**. La fase debe pasar a `TAKING_OFF`
+   y después a `HOLDING` con «Joysticks virtuales activos». En el simulador el despegue acaba solo
+   a 1,1 m, así que «Cortar subida: OK» y «Cancelar aterrizaje: OK» pueden no salir; en vuelo real
+   sí. Tras un vuelo simulado hay que apagar y encender el dron: el siguiente despegue falla con
+   `StartTakeoff:-7` y la app vuelve a `ON_GROUND`.
+5. Ponte delante de la cámara del dron, a un lado de la imagen. Debe salir `Persona: SÍ` con un
+   desvío distinto de 0 y, en `adb logcat -s PruebaDespegue`, la traza debe mostrar `giro=` con el
+   mismo signo que `desvio=` y `rumbo=` cambiando (en el simulador el dron real no gira, así que
+   la imagen no se centra). El dron **no aterriza** al verte: pulsa **ATERRIZAR** para acabar.
 6. Repite la prueba 3 veces. Prueba también el botón de pausa del mando en `HOLDING`: la fase
-   debe pasar a `MANUAL`. Prueba también **CERRAR** en `HOLDING`: la app se cierra y el simulador
-   sigue en estacionario.
+   debe pasar a `MANUAL`. En el aire no debe verse CERRAR; tras aterrizar, sí.
+7. **Altura:** en `HOLDING`, pulsa ▲ y ▼ y mira en la barra que el objetivo cambia de 10 en 10 cm
+   (0,5–1,4 m) y la altura lo sigue.
+8. **Despegue automático** (dron en tierra, simulador marcado): marca «Despegar al ver a una
+   persona» y ponte de pie delante a 1, 1,5, 2, 3 y 4 m, centrada y a un lado. Solo debe salir la
+   cuenta atrás donde se te ve la cabeza y nunca a menos de 1,5 m; la franja ámbar dice por qué no.
+   Deja que despegue, sal de la imagen y comprueba que aterriza a los 15 s.
 
 **Después, de verdad:**
 
@@ -106,9 +188,11 @@ registrar la App Key.
 - Necesitas un espacio despejado con al menos 4 m de altura libre (el 19/11/2026 el dron subió hasta un techo de ~2,5 m; causa
   sin confirmar), sin personas debajo y con el
   suelo con textura (los sensores de abajo lo necesitan en interior).
+- La persona que se va a detectar se queda a más de 3 m del dron y fuera del encuadre hasta que la
+  fase sea `HOLDING`; entonces entra en el encuadre a 3 m y deja que el dron se acerque solo hasta ~1 m. Camina despacio; da un paso hacia él para ver que retrocede. **El primer vuelo con desplazamiento, con el dedo en ATERRIZAR o en el botón de pausa.** **Si el dron gira hacia el lado contrario al tuyo, pulsa ATERRIZAR y avisa**: el signo del giro estaría al revés (sin confirmar en vuelo a 26/11/2026).
 - El piloto debe tener el mando en la mano, listo para el botón de pausa o para aterrizar a mano.
 
-Repite los pasos 4 y 5.
+Repite los pasos 4 y 5. El primer despegue automático real, igual: con el dedo en ATERRIZAR.
 
 ## 5. Si algo falla
 
@@ -118,7 +202,9 @@ Repite los pasos 4 y 5.
 | `Dron: NO conectado` | DJI Fly sigue abierto, o el dron está apagado o sin emparejar (emparejar con DJI Fly) |
 | Error «binding device mismatch» | Se cambió de mando: vuelve a emparejar con DJI Fly |
 | `Despegue falló: …` | Brújula sin calibrar, batería baja, motores bloqueados o zona restringida; lee el mensaje |
+| `Vídeo: sin imagen del dron` | El dron no envía vídeo: comprueba el enlace y que DJI Fly está cerrado |
+| No sale `Persona: SÍ` con alguien delante | Se necesita ver buena parte del cuerpo y luz suficiente; el umbral es 50 % (`MIN_SCORE` en `PersonDetector.kt`). En logcat sale `Persona a la vista: SÍ/NO` |
 | Mensajes del MSDK | En el PC: `adb logcat -s PruebaDespegue`. Durante el vuelo hay una traza a 2 Hz (`T fase=… alt=… ultra=… vz=… modo=…`) |
 | La app se cierra nada más abrirla (`NoClassDefFoundError` en `adb logcat -b crash`) | Se compiló como depurable: el protector del MSDK no arranca así. `app/build.gradle.kts` debe tener `debug { isDebuggable = false }` |
-| El enlace se corta cada ~6 s (`Enlace con el controlador de vuelo: NO` en logcat; aterriza por «sin dato de altura») | DJI Fly sigue abierto en segundo plano y compite por el dron. Ciérralo del todo (recientes → deslizar) o `adb shell am force-stop dji.go.v5`. Medido el 19/11/2026 en el RC Pro: 9 cortes en 166 s con DJI Fly abierto, 0 en 90 s cerrado |
+| El enlace se corta cada ~6 s (`Enlace con el controlador de vuelo: NO` en logcat; aterriza por «sin dato de altura») | DJI Fly sigue abierto en segundo plano y compite por el dron. Ciérralo del todo: *Ajustes → Aplicaciones → DJI Fly → Forzar detención*, o `adb shell am force-stop dji.go.v5`. Quitarlo de recientes no basta: Android lo vuelve a arrancar en segundo plano (visto el 03/12/2026, 17:37). Medido el 19/11/2026 en el RC Pro: 9 cortes en 166 s con DJI Fly abierto, 0 en 90 s cerrado |
 | El dron se apaga solo en tierra | Sobrecalentamiento: sin hélices girando no se refrigera. La pantalla y el registro muestran `Dron: batería … % · … °C · calor …`; con `calor SERIOUS_ON_GROUND` hay que apagarlo y dejarlo enfriar. Medido el 19/11/2026: batería a 57,4 °C y `SERIOUS_ON_GROUND` tras una tarde encendido en el suelo |

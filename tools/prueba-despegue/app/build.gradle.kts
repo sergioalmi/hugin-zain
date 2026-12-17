@@ -60,5 +60,16 @@ dependencies {
     runtimeOnly("com.dji:dji-sdk-v5-networkImp:5.18.0") // el registro de la App Key necesita red
     // El MSDK usa androidx.core (ActivityCompat) sin declararlo: sin esto se cierra al arrancar.
     implementation("androidx.appcompat:appcompat:1.6.1")
+    // Detector de personas sobre el vídeo: el MSDK no ofrece el suyo para el Mini 3 Pro (ADR-002).
+    implementation("com.google.mediapipe:tasks-vision:0.10.35")
     testImplementation("junit:junit:4.13.2")
+}
+
+// El modelo no va a git: sin él la app compilaría, pero el dron esperaría a una persona que nunca ve.
+tasks.named("preBuild") {
+    doFirst {
+        check(file("src/main/assets/efficientdet_lite0.tflite").exists()) {
+            "Falta el modelo del detector: ejecuta `bash scripts/instalar_android.sh` desde la raíz del repositorio"
+        }
+    }
 }

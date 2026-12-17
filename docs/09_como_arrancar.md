@@ -65,7 +65,7 @@ Tras cambiar algo, reinicia las piezas que leen esa sección (columna «Lo lee»
 
 | Para | Comando |
 | --- | --- |
-| Probar el despegue con límite de 1 m del Mini 3 Pro (botón en el DJI RC Pro) | Ver `tools/prueba-despegue/README.md`: instalación, App Key, compilar, instalar en el mando y procedimiento (primero en simulador) |
+| Probar el despegue del Mini 3 Pro: sigue a una persona a 1 m, girando, avanzando e inclinando la cámara; altura con ▲/▼ (0,5–1,4 m) y despegue automático al verte entera a ≥ 1,5 m (casilla «Despegar al ver a una persona») (DJI RC Pro) | Ver `tools/prueba-despegue/README.md`: instalación, App Key, compilar, instalar en el mando, pantalla y procedimiento (primero en simulador) |
 
 ## 8. Si algo falla
 
